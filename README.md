@@ -6,7 +6,23 @@ each one as a picture beside its passage: a calm painting with a few numbered la
 It is for one person at a time. The library stays on your own Mac, and only your own devices can reach it. The parts of a book that are read
 for scenes and drawn are sent to the drawing tool you choose, under your own plan with it.
 
-This is an early version, run from source. It has been used on one person's devices so far.
+This is an early version. It has been used on one person's devices so far.
+
+## Install on a Mac
+
+With [Homebrew](https://brew.sh), on macOS 15 or later:
+
+    brew install --cask chenruidong/tap/phantastic
+
+Open Phantastic from Applications and add a book. The first time, macOS asks whether to open an app downloaded from the internet, and says that
+Phantastic can run in the background: that is the helper, which keeps the library and draws. To draw pictures you also need one of the drawing
+tools under [What it needs](#what-it-needs), signed in. The app says how if none is ready. Reading works without one.
+
+- `brew upgrade --cask phantastic` brings a new version. A picture being drawn is finished first.
+- `brew uninstall --cask phantastic` removes the app and stops the helper. Your books and pictures stay in `~/Library/Application Support/Phantastic`.
+- `brew uninstall --zap --cask phantastic` also moves the books, pictures and settings to the Trash.
+
+The Homebrew app is for the Mac. The iPhone and iPad app is built [from source](apps/README.md). To read on other devices, see [Other devices](#other-devices).
 
 ## What is here
 
@@ -32,14 +48,14 @@ the page you are on. Where a book is set in real places, the map is a real one. 
 
 ## What it needs
 
-- A Mac with Node.js and Python 3 (used so far with Node 26). There are no packages to install and no build step for the helper.
+- A Mac with Node.js and Python 3 (used so far with Node 26). Homebrew brings Node.js with the app. There are no packages to install and no build step for the helper.
 - At least one of these command line tools, signed in: Claude Code (`claude`), Codex (`codex`) or Antigravity (`agy`). Drawing uses your own
   plan with that tool, and the text to be drawn is sent to it. API keys in the environment are ignored.
 - Tailscale, only to read on other devices.
 - Xcode, only to build the apps. They need macOS 15, or iOS or iPadOS 18, or later. An iPhone or iPad also needs an Apple developer team to sign for.
 - An internet connection: the page loads its fonts from Google Fonts, and JSZip and PDF.js from cdnjs.
 
-## Set up
+## Set up from source
 
 Copy the settings you need. Git ignores the copies.
 
@@ -76,6 +92,17 @@ An app that carries the helper reads two optional files, which upgrades leave al
 
 The first time something is drawn, macOS may ask whether Phantastic may open files in some folder or on some drive. That is the drawing tool looking at
 its own settings. Drawing waits for your answer.
+
+## Other devices
+
+With `helper/install.sh` this is done for you. With the Homebrew app it takes these steps, on a Mac signed in to [Tailscale](https://tailscale.com):
+
+1. Put your own Tailscale login and this Mac's name on your tailnet in `~/Library/Application Support/Phantastic/settings.json`:
+   `{"owner": "someone@example.com", "hosts": "mac.example.ts.net:10000"}`
+2. Start the helper again: `launchctl kickstart -k gui/$(id -u)/com.chenruidong.PhantasticReader.helper`
+3. Open it to your own tailnet: `tailscale serve --bg --https=10000 http://127.0.0.1:8893`
+
+Then open `https://mac.example.ts.net:10000` on the other device. Only that login is let in.
 
 ## Real maps
 
