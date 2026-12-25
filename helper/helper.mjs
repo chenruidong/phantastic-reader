@@ -3,39 +3,48 @@
 //   PORT   local port (default 8893; only this computer can reach it, Tailscale Serve forwards to it)
 //   OWNER  the Tailscale login allowed in, e.g. someone@example.com (required for remote use)
 //   DATA   where the library is kept (default: data, beside this file)
+//   SETTINGS  a JSON file with any of port, owner, hosts and lookup, for when they are not set here
 //   LOOKUP set to off, no place name is looked up on the internet; only the map of the Earth is used then
 //   HOSTS  extra host names it answers to, e.g. mac.example.ts.net:10000
 import http from 'node:http';
+import net from 'node:net';
 import { spawn } from 'node:child_process';
-import { promises as fs, existsSync, mkdirSync } from 'node:fs';
+import { promises as fs, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { start, rules, parse } from './work.mjs';
+import { start, rules, ownRules, parse } from './work.mjs';
 import { atlas } from './worlds.mjs';
+import { follow } from './packaged.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), SITE = path.join(HERE, 'site'), DATA = process.env.DATA || path.join(HERE, 'data');
+// The settings file stands in for what the environment leaves out. One that can't be read stops the helper, so a slip in it is noticed.
+if (process.env.SETTINGS && existsSync(process.env.SETTINGS)) for (const [k, v] of Object.entries(JSON.parse(readFileSync(process.env.SETTINGS, 'utf8')))) if (['port', 'owner', 'hosts', 'lookup'].includes(k)) process.env[k.toUpperCase()] ||= String(v);
 const PORT = +(process.env.PORT || 8893), OWNER = (process.env.OWNER || '').toLowerCase();
 const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`, ...(process.env.HOSTS || '').split(',').map(s => s.trim()).filter(Boolean)]);
 const HOME = os.homedir(), CODEX_HOME = process.env.CODEX_HOME || path.join(HOME, '.codex'), AGY_BRAIN = path.join(HOME, '.gemini/antigravity-cli/brain');
+// Taken already? Then stop before the library is touched or anything is drawn: another helper may be at work on it.
+await new Promise((ok, no) => { const s = net.createServer().once('error', no).listen(PORT, '127.0.0.1', () => s.close(ok)); }).catch(e => { console.error(new Date().toISOString(), e.code === 'EADDRINUSE' ? `port ${PORT} is in use by another program` : e.message); process.exit(1); });
 for (const d of ['db', 'pics', 'tmp']) mkdirSync(path.join(DATA, d), { recursive: true, mode: 0o700 });
 await fs.readdir(path.join(DATA, 'tmp')).then(l => Promise.all(l.map(n => fs.rm(path.join(DATA, 'tmp', n), { recursive: true, force: true }))));   // leftovers of a crash
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const HOME_SCREEN = '<link rel="manifest" href="app.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" type="image/png" href="icon-512.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Phantastic"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#15161f">\n';
-const { Ask, Plan } = await rules(SITE), bad = (status, message) => Object.assign(new Error(message), { status });
+const { Ask, Plan } = await rules(SITE, DATA), bad = (status, message) => Object.assign(new Error(message), { status });
 
 // ---- running a tool. Only its own sign-in is used; API keys in the environment are left out so nothing is billed by the call.
 const env = { ...process.env, PATH: [path.join(HOME, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH].join(':') };
 for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY']) delete env[k];
 env.THREAD_HANDOFF_DISABLE = '1';                  // these runs answer one question each. The work-log hook, by its own switch, stays out of them; it made agy answer twice
+const tools = new Set(), stopTools = () => { for (const pid of tools) try { process.kill(-pid, 'SIGTERM'); } catch {} };       // each runs in a group of its own, so none stops by itself when the helper does
+process.on('exit', stopTools); for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(0));
 function tool(cmd, args, { input = '', cwd, minutes = 8, signal } = {}) {
   return new Promise((ok, no) => {
-    const p = spawn(cmd, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] }); let out = '', err = '', why = null; p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');
+    const p = spawn(cmd, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] }); let out = '', err = '', why = null; if (p.pid) tools.add(p.pid); p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');
     const stop = w => { why ??= w; try { process.kill(-p.pid, 'SIGTERM'); } catch {} }, timer = setTimeout(() => stop('timeout'), minutes * 60000), cut = () => stop('cancelled');
     signal?.addEventListener('abort', cut); if (signal?.aborted) cut();
     p.stdout.on('data', d => out += d); p.stderr.on('data', d => err += d); p.stdin.on('error', () => {}); p.stdin.end(input);
-    const done = f => { clearTimeout(timer); signal?.removeEventListener('abort', cut); f(); };
+    const done = f => { tools.delete(p.pid); clearTimeout(timer); signal?.removeEventListener('abort', cut); f(); };
     p.on('error', e => done(() => no({ code: 'no_tool', message: e.message })));
     p.on('close', code => done(() => why ? no({ code: why }) : ok({ code, out, err })));
   });
@@ -46,11 +55,13 @@ const resets = s => { const m = s.match(/resets? (?:after|in) (?:(\d+)d)?\s*(?:(
 const failure = r => { const s = (r.err + '\n' + r.out).slice(-4000); return { minutes: resets(s), code: limited(s) ? 'rate_limited' : signedOut(s) ? 'session_expired' : 'upstream_error', reason: limited(s) ? 'usage_limit' : undefined, detail: s.slice(-600) }; };
 const lines = s => s.split('\n').flatMap(l => { try { return [JSON.parse(l)]; } catch { return []; } });
 const QUIET = 'You are answering one request from a book reader app. Nobody can reply to you. Do not run commands, do not write or read other files, do not use skills other than image generation, do not start other agents, and do not write logs, notes or thread records.\n\n';
+// Your own Claude settings, with their hooks and plugins, stay out of these runs. They may open folders that macOS then asks about, and the run would wait for that.
+const PLAIN = ['--setting-sources', 'project'];
 const CODEX = ['exec', '--skip-git-repo-check', '--ephemeral', '--json', '-c', 'mcp_servers={}', '--disable', 'plugins', '--disable', 'apps'];
 
 const readers = {
   async claude(prompt, { images, tier, dir, signal }) {
-    const model = tier === 'complex' ? 'opus' : 'sonnet', base = ['-p', '--tools', '', '--no-session-persistence', '--model', model, '--system-prompt', 'You answer one request for a book reader app. Follow its answer format exactly.'];
+    const model = tier === 'complex' ? 'opus' : 'sonnet', base = [...PLAIN, '-p', '--tools', '', '--no-session-persistence', '--model', model, '--system-prompt', 'You answer one request for a book reader app. Follow its answer format exactly.'];
     let r, text;
     if (images.length) {
       const content = [...images.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.type, data: i.data } })), { type: 'text', text: prompt }];
@@ -104,7 +115,7 @@ const painters = {
 let stateAt = 0, state = null;
 async function engines(fresh) {
   if (!fresh && state && Date.now() - stateAt < 120000) return state;
-  const was = state, slow = new Set(), t = async (c, a) => tool(c, a, { minutes: .4 }).catch(e => { if (e?.code === 'timeout') slow.add(c); return null; }), [c, x, a] = await Promise.all([t('claude', ['auth', 'status']), t('codex', ['login', 'status']), t('agy', ['--version'])]);
+  const was = state, slow = new Set(), t = async (c, a) => tool(c, a, { minutes: .4 }).catch(e => { if (e?.code === 'timeout') slow.add(c); return null; }), [c, x, a] = await Promise.all([t('claude', [...PLAIN, 'auth', 'status']), t('codex', ['login', 'status']), t('agy', ['--version'])]);
   state = { claude: !c ? 'missing' : /"loggedIn"\s*:\s*true/.test(c.out) ? 'ready' : 'signed_out', codex: !x ? 'missing' : x.code === 0 && /logged in/i.test(x.out + x.err) ? 'ready' : 'signed_out', agy: a?.code === 0 ? 'ready' : 'missing' };
   for (const k of slow) state[k] = was?.[k] || 'ready';   // a busy Mac answers late; that does not mean the tool is gone
   stateAt = Date.now(); return state;
@@ -213,13 +224,14 @@ const linked = (j, signal) => { const v = finished(j); if (!signal) return v; co
 const finished = ({ id }) => new Promise((ok, no) => { const j = jobs.get(id), end = () => { jobs.delete(id); j.state === 'done' ? ok(j.value) : no({ ...j.error, detail: j.error.message }); }; j.state === 'running' ? j.over = end : end(); });
 // Percent used in the current and weekly windows, from the owner's own quota checkers if they are installed.
 async function budget(who) {
-  if (who === 'claude') { const { out } = await tool('claude', ['-p', '/usage'], { minutes: .7 }).catch(() => ({ out: '' })), n = k => +(out.match(new RegExp(k + '[^\\n:]*: (\\d+)%'))?.[1] ?? 100); return { now: n('Current session'), week: n('Current week \\(all models\\)') }; }   // unreadable counts as used up
-  const cmd = { codex: ['python3', [path.join(HOME, '.local/bin/codex-budget')]], agy: [path.join(HOME, '.local/bin/agy-job'), ['budget']] }[who]; if (!cmd) return null;
+  if (who === 'claude') { const { out } = await tool('claude', [...PLAIN, '-p', '/usage'], { minutes: .7 }).catch(() => ({ out: '' })), n = k => +(out.match(new RegExp(k + '[^\\n:]*: (\\d+)%'))?.[1] ?? 100); return { now: n('Current session'), week: n('Current week \\(all models\\)') }; }   // unreadable counts as used up
+  const file = { codex: 'codex-budget', agy: 'agy-job' }[who], at = path.join(HOME, '.local/bin', file || ''), cmd = who === 'codex' ? ['python3', [at]] : [at, ['budget']]; if (!file) return null;
+  if (!existsSync(at)) return { now: 0, week: 0 };      // no checker here: the tool itself says when its limit is reached, and drawing waits then
   const r = await tool(...cmd, { minutes: .7 }), n = k => +(r.out.match(new RegExp(k + '\\s+(\\d+)%'))?.[1] ?? 0); return { now: n('5h'), week: n('weekly') };
 }
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const worlds = atlas({ here: HERE, data: DATA, log });      // real maps; they are kept with the pictures, so the apps keep a copy too
-const work = await start({ site: SITE, worlds, veil, store, log, budget, read: async (prompt, { signal, ...o } = {}) => (await linked(await ask({ prompt, ...o }), signal)).text, drop: img => PIC.test(img || '') && fs.rm(path.join(DATA, 'pics', img), { force: true }), make: async (engine, prompt, { signal, ...o }) => linked(await paint({ engine, prompt, ...o }), signal) });
+const work = await start({ site: SITE, own: DATA, worlds, veil, store, log, budget, read: async (prompt, { signal, ...o } = {}) => (await linked(await ask({ prompt, ...o }), signal)).text, drop: img => PIC.test(img || '') && fs.rm(path.join(DATA, 'pics', img), { force: true }), make: async (engine, prompt, { signal, ...o }) => linked(await paint({ engine, prompt, ...o }), signal) });
 let awake = null; setInterval(async () => { const on = await work.busy(); if (on && !awake && process.platform === 'darwin') { awake = spawn('caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }); awake.on('error', () => {}); awake.on('exit', () => awake = null); } else if (!on && awake) awake.kill(); }, 20000).unref();
 
 // ---- who may come in: this computer, or the owner through Tailscale Serve
@@ -236,6 +248,7 @@ http.createServer(async (q, r) => {
   const send = (status, type, data, more = {}) => { r.writeHead(status, { 'content-type': type, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'no-store', ...more }); r.end(data); }, json = (v, s = 200) => send(s, 'application/json', JSON.stringify(v));
   try {
     admit(q); const u = new URL(q.url, 'http://x'), p = u.pathname, m = q.method;
+    if (p === '/api/about') return json({ app: 'Phantastic', version: process.env.VERSION || '', packaged: !!process.env.APP_INFO });
     if (p === '/api/engines') return json(await engines(u.searchParams.get('fresh')));
     if (p === '/api/db') { const v = m === 'PUT' ? await body(q) : null, out = await db(m, u.searchParams, v); if (m !== 'GET') for (const f of watchers) await f(key(u.searchParams.get('path')), v); return json(out); }
     if (p === '/api/ask' && m === 'POST') return json(await ask(await body(q)));
@@ -247,7 +260,9 @@ http.createServer(async (q, r) => {
     if (p.startsWith('/pics/')) { const n = p.slice(6); if (!PIC.test(n)) throw bad(404, 'no'); const f = path.join(DATA, 'pics', n); if (m === 'DELETE') { await fs.rm(f, { force: true }); return json({}); } return send(200, 'image/jpeg', await fs.readFile(f), { 'cache-control': 'private, max-age=31536000, immutable' }); }
     if (m !== 'GET') throw bad(405, 'method');
     const n = p === '/' ? 'index.html' : p.slice(1); if (!/^[\w.-]+$/.test(n) || !TYPES[path.extname(n)]) throw bad(404, 'Not found');
+    if (n === 'private.js') return send(200, TYPES['.js'], await ownRules(SITE, DATA));
     let data = await fs.readFile(path.join(SITE, n)); if (n === 'index.html') data = data.toString().replace('<link rel="stylesheet"', HOME_SCREEN + '<link rel="stylesheet"').replace('<script src="art.js">', '<script src="client.js"></script><script src="art.js">');
     send(200, TYPES[path.extname(n)], data, n.endsWith('.html') ? { 'content-security-policy': CSP } : {});
   } catch (e) { const s = e.status || (e.code === 'gone' ? 404 : 0) || (e.code === 'ENOENT' ? 404 : 500); if (s === 500) console.error(e); send(s, 'text/plain; charset=utf-8', s === 500 ? 'Something went wrong' : String(e.message || 'Not found').slice(0, 200)); }
 }).listen(PORT, '127.0.0.1', () => console.log(`reader on http://localhost:${PORT} for ${OWNER || 'this computer only'}`));
+if (process.env.APP_INFO) follow({ stop: stopTools, info: process.env.APP_INFO, label: process.env.SERVICE, busy: () => work.busy(), log });

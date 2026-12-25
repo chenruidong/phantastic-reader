@@ -23,6 +23,7 @@ In `helper/`:
 - `worlds.mjs` finds real maps for the places in a book. `worlds/` holds the map of the Earth.
 - `soften.js` blurs parts of a picture.
 - `install.sh` keeps the helper running and opens it to your tailnet.
+- `start.sh` and `packaged.mjs` are for a Mac app that carries the helper inside it, as `apps/scripts/release.sh` builds.
 
 In the reader, the gallery shows a book's pictures and takes you to their passages, and Drawings lists what is being drawn, in line and done,
 with buttons to stop and start it. Both are in `helper/site/panels.js`. One picture can also be drawn from several chosen paragraphs, or from any words you select.
@@ -34,7 +35,7 @@ the page you are on. Where a book is set in real places, the map is a real one. 
 - A Mac with Node.js and Python 3 (used so far with Node 26). There are no packages to install and no build step for the helper.
 - At least one of these command line tools, signed in: Claude Code (`claude`), Codex (`codex`) or Antigravity (`agy`). Drawing uses your own
   plan with that tool, and the text to be drawn is sent to it. API keys in the environment are ignored.
-- Tailscale, to read on other devices, and for the apps.
+- Tailscale, only to read on other devices.
 - Xcode, only to build the apps. They need macOS 15, or iOS or iPadOS 18, or later. An iPhone or iPad also needs an Apple developer team to sign for.
 - An internet connection: the page loads its fonts from Google Fonts, and JSZip and PDF.js from cdnjs.
 
@@ -43,7 +44,7 @@ the page you are on. Where a book is set in real places, the map is a real one. 
 Copy the settings you need. Git ignores the copies.
 
     cp helper/site/private.example.js helper/site/private.js     # optional: books that never get pictures, and the page shortcut's address
-    cp apps/local.xcconfig.example apps/local.xcconfig           # for the apps: signing team, identifier and the helper's address
+    cp apps/local.xcconfig.example apps/local.xcconfig           # for the apps: signing team and identifier, and the helper's address if it is another Mac
 
 Try the helper on this computer only, with an empty library somewhere else:
 
@@ -62,7 +63,19 @@ The apps are built and installed with `apps/scripts/install.sh`. See [their READ
 
 ## Books and pictures
 
-The library is in `helper/data/`, which Git ignores. Set `DATA` to keep it somewhere else. Never commit books, passages from them or pictures made from them.
+The library is in `helper/data/`, which Git ignores. Set `DATA` to keep it somewhere else. An app that carries the helper keeps the library in
+`~/Library/Application Support/Phantastic/Library`, outside the app, so replacing or deleting the app leaves the books alone. Never commit books, passages from them or pictures made from them.
+
+## Settings
+
+An app that carries the helper reads two optional files, which upgrades leave alone. The helper takes them up when it next starts.
+
+- `~/Library/Application Support/Phantastic/settings.json` holds any of `port`, `owner`, `hosts` and `lookup`, as described at the top of
+  `helper/helper.mjs`. For example `{"port": 8899}` moves the helper to another port; give the app the same one, as `localhost:8899`, under Phantastic, Settings.
+- `~/Library/Application Support/Phantastic/Library/private.js` lists books that never get pictures. Start from `helper/site/private.example.js`.
+
+The first time something is drawn, macOS may ask whether Phantastic may open files in some folder or on some drive. That is the drawing tool looking at
+its own settings. Drawing waits for your answer.
 
 ## Real maps
 

@@ -3,7 +3,7 @@
 import os
 base = {'ALWAYS_SEARCH_USER_PATHS': 'NO', 'SWIFT_VERSION': '5.0', 'CODE_SIGN_STYLE': 'Automatic', 'SDKROOT': 'auto', 'CLANG_ENABLE_MODULES': 'YES',
         'SUPPORTED_PLATFORMS': 'iphoneos iphonesimulator macosx', 'SUPPORTS_MACCATALYST': 'NO', 'SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD': 'NO', 'TARGETED_DEVICE_FAMILY': '1,2',
-        'IPHONEOS_DEPLOYMENT_TARGET': '18.0', 'MACOSX_DEPLOYMENT_TARGET': '15.0', 'MARKETING_VERSION': '1.0', 'CURRENT_PROJECT_VERSION': '1', 'ENABLE_USER_SCRIPT_SANDBOXING': 'YES'}
+        'IPHONEOS_DEPLOYMENT_TARGET': '18.0', 'MACOSX_DEPLOYMENT_TARGET': '15.0', 'MARKETING_VERSION': '1.0.0', 'CURRENT_PROJECT_VERSION': '1', 'ENABLE_USER_SCRIPT_SANDBOXING': 'YES'}
 app = {'PRODUCT_NAME': 'Phantastic', 'PRODUCT_MODULE_NAME': 'Phantastic', 'PRODUCT_BUNDLE_IDENTIFIER': '$(BUNDLE_ID)', 'GENERATE_INFOPLIST_FILE': 'YES', 'INFOPLIST_FILE': 'Support/Info.plist',
        'INFOPLIST_KEY_CFBundleDisplayName': 'Phantastic', 'INFOPLIST_KEY_LSApplicationCategoryType': 'public.app-category.books',
        'INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]': 'YES', 'INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]': 'YES', 'INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphone*]': 'YES',

@@ -1,6 +1,7 @@
 // Shared build settings. Personal values live in local.xcconfig, which Git ignores.
 BUNDLE_ID = com.example.phantastic
 DEVELOPMENT_TEAM =
-// The host name and port the reader's helper is served on, without https://
-HELPER_HOST = mac.example.ts.net:10000
+// The host name and port the reader's helper is served on, without https://. Left empty, the Mac app looks on its own Mac
+// and the iPhone and iPad app asks. It can also be changed in the app.
+HELPER_HOST =
 #include? "local.xcconfig"

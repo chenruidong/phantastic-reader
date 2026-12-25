@@ -4,7 +4,7 @@ import WebKit
 @MainActor
 final class SchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "reader", home = URL(string: "reader://app/")!
-    let link: MacLink
+    var link: MacLink
     var inbox: [String: (data: Data, type: String)] = [:]
     var homeFailed: () -> Void = {}
     private var running: [ObjectIdentifier: Task<Void, Never>] = [:]

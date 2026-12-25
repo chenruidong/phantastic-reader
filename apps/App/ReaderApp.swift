@@ -2,6 +2,15 @@ import SwiftUI
 import WebKit
 
 @main
+enum Main {
+    static func main() {
+        #if os(macOS)
+        HelperService.becomeIfAsked()
+        #endif
+        ReaderApp.main()
+    }
+}
+
 struct ReaderApp: App {
     @StateObject private var model = ReaderModel()
     @Environment(\.scenePhase) private var phase
@@ -11,6 +20,7 @@ struct ReaderApp: App {
         Window("Phantastic", id: "main") { content.frame(minWidth: 420, minHeight: 480) }
             .defaultSize(width: 1280, height: 880)
             .commands { menus }
+        Settings { AddressForm(model: model).padding(24).frame(width: 480) }
         #else
         WindowGroup { content }.commands { menus }
         #endif
@@ -19,7 +29,7 @@ struct ReaderApp: App {
     private var content: some View {
         ZStack {
             WebView(web: model.web).ignoresSafeArea()
-            if model.unreachable { Unreachable { model.load() } }
+            if case .reading = model.screen {} else { Screens(model: model) }
         }
         .onOpenURL { model.open($0) }
         #if os(macOS)
@@ -49,22 +59,6 @@ struct ReaderApp: App {
             Divider()
             Button("Reload") { model.load() }.keyboardShortcut("r")
         }
-    }
-}
-
-struct Unreachable: View {
-    let again: () -> Void
-    @Environment(\.openURL) private var openURL
-    var body: some View {
-        ContentUnavailableView {
-            Label("Your Mac can’t be reached", systemImage: "desktopcomputer.trianglebadge.exclamationmark")
-        } description: {
-            Text("Your books and pictures are kept on your Mac. Check that Tailscale is on here and that the Mac is awake. After the first visit, your books also open without it.")
-        } actions: {
-            Button("Try again", action: again).buttonStyle(.borderedProminent)
-            Button("Open Tailscale") { openURL(URL(string: "tailscale://")!) }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity).background(.background)
     }
 }
 

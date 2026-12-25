@@ -18,7 +18,9 @@ export const parse = t => {
 };
 
 // the page's own rules and wording, so both sides always agree
-export async function rules(site) { const own = await fs.readFile(path.join(site, 'private.js'), 'utf8').catch(e => { if (e.code === 'ENOENT') return ''; throw e; });   // optional
+// The owner's private.js, if there is one: beside the library, where an upgrade leaves it alone, or beside the page.
+export async function ownRules(...dirs) { for (const d of dirs.reverse()) { try { return await fs.readFile(path.join(d, 'private.js'), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; } } return ''; }
+export async function rules(site, data) { const own = await ownRules(site, data);
   const code = [own, ...await Promise.all(['art.js', 'plan.js', 'ai.js', 'story.js'].map(f => fs.readFile(path.join(site, f), 'utf8')))].join('\n'); return new Function(code + '\nreturn { Art, Plan, Ask, Story };')(); }
 
 // agy's picture limit is not in its usage figures: about 100 in five hours. Background painting stops at half of that,
@@ -32,7 +34,7 @@ const STEPS = [{ reading: true, far: SOON, share: 50, hourly: Infinity, at: 2 },
 const kindOf = s => !s ? '' : s.svg ? (s.parts ? 'clear' : 'paint') : s.img ? (s.parts ? 'mix' : 'paint') : '';
 const SIDE = ['svg', 'img', 'shape', 'top', 'above', 'parts', 'doubts', 'caption', 'filled', 'by', 'brief', 'versions', 'where', 'people'], side = s => Object.fromEntries(SIDE.filter(k => s[k] || (k === 'where' && s[k] === '')).map(k => [k, s[k]]));
 
-export async function start({ site, worlds,  veil, store, read: ask, make: paintOne, drop, budget, log }) {
+export async function start({ site, own, worlds, veil, store, read: ask, make: paintOne, drop, budget, log }) {
   // Everything under way can be stopped. What runs inside `under` carries its own signal, so each question to a tool ends with it.
   const signal = new AsyncLocalStorage(), running = new Set(), CUT = { code: 'cancelled' };
   const under = (book, scene, f) => {
@@ -47,7 +49,7 @@ export async function start({ site, worlds,  veil, store, read: ask, make: paint
   const make = async (by, ...a) => { if (over()) throw CUT; if (by === 'agy') { recent().push(Date.now()); store.put(PACE, { agy: spent, turns }); } const [q, o] = a; return paintOne(by, q, { ...o, signal: signal.getStore() }); };
   // the plan is shared with everything else its owner does, so it is left alone from 85% on
   let asked = {}; const room = async who => { if (!(asked[who]?.at > Date.now() - 5 * 60000)) { const b = await budget(who).catch(() => null); asked[who] = { at: Date.now(), ok: !!b && b.now < 85 && b.week < 85 }; } return asked[who].ok; };
-  const { Art, Plan, Ask, Story } = await rules(site);
+  const { Art, Plan, Ask, Story } = await rules(site, own);
   const open = new Map(), loaded = new Map();
   const order = () => [...loaded.values()].filter(b => !b.gone && !b.off && b.plan.mode !== 'tap').sort((a, b) => (b.since - a.since));
   const reading = () => order()[0], line = () => { const [r, ...l] = order(); return r ? [r, ...l.sort((a, b) => (b.plan.rank || 0) - (a.plan.rank || 0) || b.since - a.since)] : []; };
