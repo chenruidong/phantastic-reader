@@ -1,0 +1,6 @@
+// Shared build settings. Personal values live in local.xcconfig, which Git ignores.
+BUNDLE_ID = com.example.phantastic
+DEVELOPMENT_TEAM =
+// The host name and port the reader's helper is served on, without https://
+HELPER_HOST = mac.example.ts.net:10000
+#include? "local.xcconfig"

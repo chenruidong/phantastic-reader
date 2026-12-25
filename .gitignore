@@ -1,0 +1,19 @@
+.DS_Store
+.threads/
+
+# Private settings; copy the .example files next to them
+helper/site/private.js
+apps/local.xcconfig
+
+# The library: books, pictures and logs
+helper/data/
+*.epub
+*.pdf
+*.jpg
+!helper/worlds/*.jpg
+*.log
+
+# Build output and Xcode's own files
+apps/build/
+xcuserdata/
+*.xcuserstate

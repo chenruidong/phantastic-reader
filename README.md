@@ -1,0 +1,87 @@
+# Phantastic
+
+A book reader for people with aphantasia, who cannot picture things in their mind. It finds the visual descriptions in a book and shows
+each one as a picture beside its passage: a calm painting with a few numbered labels, from eye level and from above.
+
+It is for one person at a time. The library stays on your own Mac, and only your own devices can reach it. The parts of a book that are read
+for scenes and drawn are sent to the drawing tool you choose, under your own plan with it.
+
+This is an early version, run from source. It has been used on one person's devices so far.
+
+## What is here
+
+| Folder | What it is |
+|---|---|
+| `helper/` | The helper that runs on the Mac. It serves the reader, keeps the library and draws the pictures. |
+| `helper/site/` | The reader itself, a web page. The helper needs this folder beside it. |
+| `apps/` | One Swift app for iPhone, iPad and Mac that shows the reader, keeps opened books for offline use and reads aloud. See [its README](apps/README.md). |
+
+In `helper/`:
+
+- `helper.mjs` is the server. It decides who may come in and runs the drawing tools.
+- `work.mjs` illustrates books in the background, starting from the reading position.
+- `worlds.mjs` finds real maps for the places in a book. `worlds/` holds the map of the Earth.
+- `soften.js` blurs parts of a picture.
+- `install.sh` keeps the helper running and opens it to your tailnet.
+
+In the reader, the gallery shows a book's pictures and takes you to their passages, and Drawings lists what is being drawn, in line and done,
+with buttons to stop and start it. Both are in `helper/site/panels.js`. One picture can also be drawn from several chosen paragraphs, or from any words you select.
+People has a page for each person with what the book says about them, and Places is a map of how the book's places are joined, both up to
+the page you are on. Where a book is set in real places, the map is a real one. They are in `helper/site/companion.js` and `helper/site/story.js`.
+
+## What it needs
+
+- A Mac with Node.js and Python 3 (used so far with Node 26). There are no packages to install and no build step for the helper.
+- At least one of these command line tools, signed in: Claude Code (`claude`), Codex (`codex`) or Antigravity (`agy`). Drawing uses your own
+  plan with that tool, and the text to be drawn is sent to it. API keys in the environment are ignored.
+- Tailscale, to read on other devices, and for the apps.
+- Xcode, only to build the apps. They need macOS 15, or iOS or iPadOS 18, or later. An iPhone or iPad also needs an Apple developer team to sign for.
+- An internet connection: the page loads its fonts from Google Fonts, and JSZip and PDF.js from cdnjs.
+
+## Set up
+
+Copy the settings you need. Git ignores the copies.
+
+    cp helper/site/private.example.js helper/site/private.js     # optional: books that never get pictures, and the page shortcut's address
+    cp apps/local.xcconfig.example apps/local.xcconfig           # for the apps: signing team, identifier and the helper's address
+
+Try the helper on this computer only, with an empty library somewhere else:
+
+    PORT=8899 DATA=/tmp/reader-data node helper/helper.mjs
+
+Then open http://localhost:8899.
+
+Keep it running, and open it to your own tailnet:
+
+    helper/install.sh             # helper/install.sh remove undoes it and keeps the library
+
+**Before running `install.sh`:** it points the one background service at the folder it is run from. If a reader is already installed from
+another folder, this copy takes its place and starts with an empty library. Move the `data` folder first, with the helper stopped.
+
+The apps are built and installed with `apps/scripts/install.sh`. See [their README](apps/README.md).
+
+## Books and pictures
+
+The library is in `helper/data/`, which Git ignores. Set `DATA` to keep it somewhere else. Never commit books, passages from them or pictures made from them.
+
+## Real maps
+
+The map of the Earth comes with the reader. When a book is set on another world with official place names and an open map, that map is fetched
+once and kept. A place on the Earth that isn't on the built-in list is looked up on Wikidata. These lookups send the name of the world or
+place, never text from the book. Start the helper with `LOOKUP=off` to stop them. If no real place is found, the background is painted.
+
+## Tests
+
+`apps/scripts/test.sh` runs the apps' tests against a stand-in for the helper. The helper and the page have no automated tests yet.
+
+## Credit
+
+Logo design: Vivien Gu.
+
+The ideas of a map of places and of character pages come from Mira (https://github.com/liuyuze2005/mira).
+
+Maps and place names: Natural Earth, NASA, USGS Astrogeology, the IAU Gazetteer of Planetary Nomenclature and Wikidata. See [NOTICE](NOTICE).
+
+## License
+
+Copyright 2026 Ruidong Chen. Licensed under the [Apache License 2.0](LICENSE). See also [NOTICE](NOTICE).

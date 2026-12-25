@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Phantastic</title>
+<meta name="claude:search" content="A book reader that draws what the words describe. Open an EPUB, PDF or text file and Claude finds the visual passages, then draws each one beside the text in a style chosen for the book. A second view draws the page you are reading in another app from a screenshot. An ebook reader and illustrator for people with aphantasia.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..700&family=Instrument+Sans:wght@400..700&display=swap">
+<link rel="stylesheet" href="style.css"></head><body>
+
+<main id="library">
+  <header class="band"><div class="wrap hero">
+    <div><h1>See what you read</h1>
+      <p>Open a book. As you read, each description is drawn beside its words, in a style chosen for that book.</p>
+      <div class="row"><button id="add" class="main">Add books</button><button id="toPage">Draw from a page</button></div>
+      <p class="small">EPUB, PDF and text files open here. For Kindle and other locked books, use Draw from a page.</p></div>
+    <figure id="heroPic"><div class="frame"></div>
+      <figcaption>An example, drawn by Claude. The words might be: “A small arched door stood beside the fire, and a blue mug waited at the end of the long table.”</figcaption></figure>
+  </div></header>
+  <section class="wrap"><p id="notice" class="notice" hidden></p>
+    <h2 id="shelfTitle" hidden>Your books</h2><div id="desk" class="row" hidden><span id="deskLine"></span><button id="toDesk" aria-haspopup="dialog">Drawings</button></div><p id="away" class="small" hidden>The Mac can't be reached right now. You can go on reading the books kept on this device.</p><ul id="shelf"></ul>
+    <p id="keeps" class="small">Books you open are saved privately with this page, so they and your place in them are there on your iPhone, iPad and Mac. Finding and drawing scenes sends that part of the book to Claude and uses your Claude plan.</p></section>
+  <input type="file" id="file" multiple accept=".epub,.pdf,.txt,.md,.html,.htm,.xhtml,application/epub+zip,application/pdf,text/plain,text/html" hidden>
+</main>
+
+<main id="reader" hidden>
+  <nav class="bar"><button id="back" aria-label="Back to your books">Books</button>
+    <select id="chapter" aria-label="Chapter"></select>
+    <span class="tools"><button id="pics" aria-haspopup="dialog" aria-label="Pictures in this book"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3.5 5.5h17v13h-17zM4 16l5-5 4 4 2.5-2.5L20 17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="15.5" cy="9.2" r="1.4" fill="currentColor"/></svg></button><button id="opts" aria-haspopup="dialog">Options</button></span></nav>
+  <div id="spread"><div id="text"><article id="words"></article></div>
+    <aside id="pane" aria-label="Picture for this passage"></aside></div>
+</main>
+
+<main id="page" hidden>
+  <nav class="bar"><button id="back2" aria-label="Back to your books">Books</button><strong>Draw from a page</strong><span></span></nav>
+  <div class="wrap cols"><div>
+    <label for="which">Which book are you reading?</label>
+    <div class="row"><select id="which"></select><button id="newPB">New</button></div>
+    <form id="newForm" class="row" hidden><input id="newName" placeholder="Book title" aria-label="Book title" autocomplete="off"><button class="main">Add</button></form>
+    <label for="hint">What do you want to see? (optional)</label>
+    <input id="hint" placeholder="the room, the woman at the door" autocomplete="off">
+    <div id="drop" contenteditable="true" role="textbox" aria-label="Paste a screenshot or a passage here"></div>
+    <div class="row"><button id="pick">Choose a screenshot</button><button id="stop" hidden>Stop</button></div>
+    <input type="file" id="shot" accept="image/*" multiple hidden>
+    <p id="pmsg" class="notice" hidden></p>
+    <p class="small" id="sent">The screenshot or passage goes to Claude to be read, and this page then drops it. Nothing from the book's text is saved: only the picture and short notes in Claude's own words.</p>
+    <label class="check"><input type="checkbox" id="keep"> Keep the pictures and notes for this book</label>
+    <details><summary>How to share a page in fewer taps</summary>
+      <h3>Mac</h3><p>Press Control-Shift-Command-4 and drag over the page. It is copied, not saved. Come back here and press Command-V.</p>
+      <h3>iPhone and iPad</h3><p>Take a screenshot, tap Done, and choose Copy and Delete if your version offers it. Here, touch and hold the box above and tap Paste.</p>
+      <h3>One tap from the book</h3><p>In the Shortcuts app, make a shortcut with three actions: Take Screenshot, Copy to Clipboard, Open URLs. For the address, use the link below. Then give it to Back Tap (Settings, Accessibility, Touch) or the Action button. It copies the page and opens this view, ready for Paste.</p>
+      <p><code id="deep"></code> <button id="copyDeep">Copy link</button></p>
+      <p>Some apps block screenshots. If yours comes out black, this can't draw it.</p></details>
+    <details id="notesBox"><summary>What is remembered for this book</summary><ul id="notes"></ul><button id="forget" class="warn">Forget this book</button></details>
+  </div><div id="results"></div></div>
+</main>
+
+<dialog id="sheet" aria-label="Options"><form method="dialog">
+  <h2 id="shTitle"></h2><p id="shWhy" class="small"></p>
+  <div class="row"><button id="shPics" type="button">Pictures</button><button id="shDesk" type="button" hidden>Drawings</button></div>
+  <label for="pic">Kind of picture</label><select id="pic"><option value="mix">Calm painting with a few numbers, for long descriptions</option><option value="clear">Clear drawing, for long descriptions</option><option value="paint">Painted scene</option></select>
+  <label for="style">Picture style</label><select id="style"></select>
+  <div id="byBox" hidden><label for="by">Painted by</label><select id="by"></select></div>
+  <label for="when">When to draw</label><select id="when"><option value="auto">As I read</option><option value="tap">Only when I tap</option></select>
+  <label for="size">Text size</label><input type="range" id="size" min="15" max="30" step="1">
+  <p class="small" id="shProg"></p><button id="retry" type="button" hidden>Try now</button>
+  <div class="row" id="castBox" hidden><button id="shPeople" type="button">People</button><button id="shPlaces" type="button">Map of places</button></div>
+  <p class="small">To draw any other part, select the words, a sentence or several paragraphs, and choose Draw selected. Tapping a paragraph offers to draw all of it.</p><button id="shChoose" type="button">Choose paragraphs by tapping</button>
+  <div class="row"><button class="main">Done</button><button id="remove" type="button" class="warn">Remove book</button></div></form></dialog>
+
+<dialog id="wish" aria-label="Improve this picture"><form method="dialog"><h2>Improve this picture</h2>
+  <label for="wishText">What should change? Leave it empty and Claude will look for faults itself.</label>
+  <input id="wishText" autocomplete="off" placeholder="the door should be on the left">
+  <div class="row"><button class="main" value="go">Draw it again</button><button value="no">Cancel</button></div></form></dialog>
+
+<dialog id="gallery" class="big" aria-labelledby="galleryTitle"><header><h2 id="galleryTitle"></h2><form method="dialog"><button>Close</button></form><div id="tabs" role="group" aria-label="What to show" hidden></div></header><div id="galleryList"></div></dialog>
+
+<dialog id="drawings" class="big" aria-labelledby="deskTitle"><header><h2 id="deskTitle">Drawings</h2><form method="dialog"><button>Close</button></form></header>
+  <div class="row"><p id="deskNow" role="status"></p><button id="deskGo" type="button" hidden></button></div><div id="tasks"></div></dialog>
+
+<div id="whois" hidden></div>
+<div id="beside" hidden><button id="pickGo" class="main">Draw selected</button></div>
+<div id="choose" role="region" aria-label="Paragraphs to draw" hidden><span role="status"></span><div><button id="chooseGo" class="main">Draw one picture</button><button id="chooseNo">Cancel</button></div></div>
+
+<div id="status" role="status" hidden><span></span><button></button></div>
+<script src="art.js"></script><script src="books.js"></script><script src="private.js"></script><script src="plan.js"></script><script src="clear.js"></script><script src="ai.js"></script><script src="story.js"></script><script src="companion.js"></script><script src="panels.js"></script><script src="app.js"></script>
+</body></html>
