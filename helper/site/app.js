@@ -155,9 +155,9 @@ function renderBook() {
     for (const part of blocks[i].slice(1).split(/([\uE000\uE001])/)) if (part === '\uE000') it = true; else if (part === '\uE001') it = false; else if (part) e.append(it ? make('i', '', part) : part);
     els.push(e); page.append(e);
   }
-  B.els = els; $('pane').replaceChildren(); B.shown = null;
+  B.els = els; B.rows = null; sized.disconnect();
   if (!wide.matches) for (const s of inOrder()) { s.fig ||= figure(s, book, { passage: true }); if (els[s.q]) spot(s).after(s.fig); }
-  Clear.unlight(); $('words').replaceChildren(page);
+  Clear.unlight(); $('words').replaceChildren(page); arrange();
 }
 // Where the paragraph being read stands on the screen. If the text above it changes height, when the book's typeface
 // arrives for example, the page moves along so that the paragraph stays put.
@@ -165,9 +165,10 @@ const mark = () => { const e = B?.els?.[B.at]; B.top = e ? e.getBoundingClientRe
 new ResizeObserver(() => { if (view !== 'reader' || !B?.els || B.top == null || raf || innerWidth !== width) return; const d = B.els[B.at].getBoundingClientRect().top - B.top; if (Math.abs(d) > 1) scrollBy(0, d); }).observe($('words'));
 // The first paragraph that reaches below a height on the screen. Paragraphs are in order, so few need to be measured.
 function under(y) { let a = 0, z = (B?.els?.length || 0) - 1; if (z < 0) return null; while (a < z) { const m = (a + z) >> 1; B.els[m].getBoundingClientRect().bottom > y ? z = m : a = m + 1; } return B.els[a]; }
-// Changing what is above the reader's eye must not move the line they are on.
-function keepPlace(fn) {
-  const a = view === 'reader' && under(70), t = a && a.getBoundingClientRect().top; fn();
+// Changing what is above the reader's eye must not move the line they are on. On a wide screen a picture's own passage
+// stays put while it is in the middle of the screen.
+function keepPlace(fn, s) {
+  const own = s && wide.matches && B?.els?.[s.q]?.getBoundingClientRect().bottom > innerHeight * .3 && B.els[s.p].getBoundingClientRect().top < innerHeight - 40, a = view === 'reader' && (own ? B.els[s.p] : under(wide.matches ? innerHeight * .4 : 70)), t = a && a.getBoundingClientRect().top; fn();
   if (a?.isConnected) { const d = a.getBoundingClientRect().top - t; if (Math.abs(d) > 1) scrollBy(0, d); mark(); }
 }
 const inOrder = () => [...B.scenes.values()].sort((a, b) => a.p - b.p || (a.pick ? a.pick[0] : -1) - (b.pick ? b.pick[0] : -1));
@@ -178,19 +179,47 @@ function wordsOf(s) {
   const r = document.createRange(), put = (e, n, set) => { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); for (let t; t = w.nextNode();) { if (n <= t.data.length) return set.call(r, t, n); n -= t.data.length; } set.call(r, e, e.childNodes.length); };
   put(B.els[s.p], s.pick[0], r.setStart); put(B.els[s.q], s.pick[1], r.setEnd); return r;
 }
-function place(s) {
-  if (!B?.els?.[s.q]) return; s.fig ||= figure(s, B.book, { passage: true });
-  if (wide.matches) { s.fig.remove(); pane(true); } else keepPlace(() => { s.fig.remove(); spot(s).after(s.fig); });
+function place(s, asked) {           // asked: shown even before there is a picture, because the reader wants one here
+  if (!B?.els?.[s.q]) return; if (asked) (B.open ||= new Set()).add(s.id); s.fig ||= figure(s, B.book, { passage: true });
+  keepPlace(() => { if (wide.matches) arrange(); else { s.fig.remove(); spot(s).after(s.fig); } }, s);
 }
-function pane(force) {              // wide screens: the picture for the passage now on screen, held beside the text
-  if (!wide.matches || !B?.els) return; const e = under(innerHeight * .62), i = +e.dataset.i - (e.getBoundingClientRect().top > innerHeight * .62 ? 1 : 0);
-  const line = innerHeight * .62, l = inOrder().filter(x => x.p <= i), on = l.filter(x => x.q >= i), s0 = on.filter(x => !x.pick || wordsOf(x).getBoundingClientRect().top <= line).at(-1) || on[0] || l.at(-1); let s = s0 || null;   // the passage around this line, else the last one before it
-  if (B.held && !(B.scenes.has(B.held.id) && B.els[B.held.q].getBoundingClientRect().bottom > 70 && B.els[B.held.p].getBoundingClientRect().top < innerHeight)) B.held = null; if (B.held) s = B.held;   // just asked for: stays while its words are on the screen
-  if (s && !(B.els[s.q]?.getBoundingClientRect().bottom > 70)) s = null;   // gone once its passage has scrolled away
-  if (s === B.shown && !force) return; B.shown = s; if (s) s.fig ||= figure(s, B.book, { passage: true });
-  $('pane').replaceChildren(...(s ? [s.fig] : []));
-  $('words').querySelectorAll('.lit').forEach(e => e.classList.remove('lit')); if (s) for (let k = s.p; k <= s.q; k++) B.els[k]?.classList.add('lit');
+// Wide screens: the text runs down the middle. Where there is a picture, the text steps to the left and the picture
+// stands on its right, level with its passage; the text goes back to the middle once the picture has ended. The column
+// is equally wide in both places, so no line breaks anew or moves up or down. Passages that share paragraphs share a row.
+function arrange() {
+  if (!wide.matches || !B?.els) return; const rows = [], old = B.rows || new Map(), now = new Map(), fresh = [];
+  for (const s of inOrder()) {
+    if (!B.els[s.q]) continue; if (!has(s) && !B.open?.has(s.id)) { s.fig?.remove(); continue; }
+    s.fig ||= figure(s, B.book, { passage: true }); const r = rows.at(-1); if (r && s.p <= r.q) { r.q = Math.max(r.q, s.q); r.figs.push(s.fig); } else rows.push({ p: s.p, q: s.q, figs: [s.fig] });
+  }
+  for (const r of rows) {
+    const k = r.p + '-' + r.q, o = old.get(k), l = o && [...o.box.children].filter(e => e.tagName === 'FIGURE'); if (l && l.length === r.figs.length && l.every((f, i) => f === r.figs[i])) { now.set(k, o); old.delete(k); } else fresh.push([k, r]);
+  }
+  for (const o of old.values()) { for (const e of [B.els[o.p], ...o.box.children]) sized.unobserve(e); for (const e of o.left) e.classList.remove('side'); o.box.remove(); o.room?.remove(); }
+  for (const [k, r] of fresh) {
+    const o = { p: r.p, q: r.q, box: make('aside', 'pics'), left: [], room: null }; o.box.setAttribute('aria-label', 'Picture for this passage'); o.box.append(...r.figs);
+    B.els[r.p].before(o.box); now.set(k, o); for (const e of [B.els[r.p], ...r.figs]) sized.observe(e);
+  }
+  B.rows = now; if (fresh.length || old.size) fit();     // a picture that only changed its size is seen by `sized`
 }
+// How far the text beside each picture reaches. The next picture and the next chapter wait until this one has ended.
+function fit() {
+  for (const o of B.rows.values()) { o.room?.remove(); o.room = null; }
+  const { els, rows } = B, px = v => parseFloat(v) || 0, at = i => els[i].getBoundingClientRect(), first = new Set([...rows.values()].map(o => o.p)), todo = [];
+  for (const o of rows.values()) {
+    const top = at(o.p).top, text = at(o.q).bottom - top; let h = 0, j = o.q + 1, room = 0; for (const f of o.box.children) if (!f.classList.contains('full')) h += f.offsetHeight + px(getComputedStyle(f).marginBottom);
+    while (j < els.length && !first.has(j) && !els[j].classList.contains('start') && at(j).top < top + h - 8) j++;
+    if (h > text && (j === els.length || first.has(j) || els[j].classList.contains('start'))) room = top + h - (j < els.length ? at(j).top : at(j - 1).bottom);
+    todo.push([o, els.slice(o.p, j), room, Math.max(text, h), top - o.box.getBoundingClientRect().top + px(o.box.style.marginTop), els[j]]);
+  }
+  for (const [o, left] of todo) { const keep = new Set(left); for (const e of o.left) if (!keep.has(e)) e.classList.remove('side'); }
+  for (const [o, left, room, tall, top, next] of todo) {
+    for (const e of left) if (!e.classList.contains('side')) e.classList.add('side'); o.left = left;
+    if (room > .5) { o.room = make('div', 'room'); o.room.style.height = room + 'px'; const b = next?.previousElementSibling; next ? (b.classList.contains('pics') ? b : next).before(o.room) : $('words').append(o.room); }
+    o.box.style.height = tall + 'px'; if (Math.abs(top - px(o.box.style.marginTop)) > .5) o.box.style.marginTop = top + 'px';
+  }
+}
+const sized = new ResizeObserver(() => { if (wide.matches && B?.rows) keepPlace(fit); });
 wide.addEventListener('change', () => { if (view === 'reader' && B) { const i = B.at; for (const s of B.scenes.values()) s.fig?.remove(); B.els = null; goTo(i); if (chosen) choose(chosen.a, chosen.z); } });
 
 // Pictures are held only while they are within a few screens, so a long book stays light on a phone.
@@ -221,7 +250,7 @@ function figure(s, book, o = {}) {
     i.style.aspectRatio = `${w}/${h}`;             // holds its room before it is loaded, so the text does not jump
     let on = false; i.near = yes => { if (yes === on) return; on = yes; if (!yes) { i.removeAttribute('src'); return; } picture(now, kind === 'paint' ? book.style : null, 1400).then(b => { if (!on) return; i.onload = () => URL.revokeObjectURL(i.src); i.src = URL.createObjectURL(b); if (!H && now === s) s.jpeg = b; }).catch(() => i.replaceWith(make('p', '', 'This picture could not be shown.'))); }; near.observe(i);
     // numbers only on what is not obvious; a clear drawing says so by explaining it
-    const parts = (kind === 'clear' ? now.parts.filter(p => p.note).map(p => ({ ...p, at: [p.at[0], p.at[1] / .7] })) : (now.parts || []).filter(p => p.show && p.at)).slice(0, 5), box = Clear.labelled(i, parts, { text }), stage = box.firstChild; if (w < h) box.style.maxWidth = '30em'; f.append(box);
+    const parts = (kind === 'clear' ? now.parts.filter(p => p.note).map(p => ({ ...p, at: [p.at[0], p.at[1] / .7] })) : (now.parts || []).filter(p => p.show && p.at)).slice(0, 5), box = Clear.labelled(i, parts, { text }), stage = box.firstChild; box.style.setProperty('--shape', w / h); if (w < h) box.style.maxWidth = '30em'; f.append(box);
     if (s.top) { const v = make('button', 'chip view', up ? 'Natural view' : 'From above'); v.onclick = () => { settings.look = up ? 'natural' : 'above'; saveSettings(); Clear.unlight(); for (const x of B?.scenes.values() || [s]) if (x.top) redraw(x); }; stage.append(v); }
     const more = make('button', 'chip more', '⋯'), about = make('div', 'about'); more.setAttribute('aria-label', 'About this picture'); stage.append(more); f.append(about);
     const show = () => { about.hidden = !open; more.setAttribute('aria-expanded', open); if (!open || about.firstChild) return;
@@ -230,12 +259,12 @@ function figure(s, book, o = {}) {
       const row = make('div', 'row'), again = make('button', '', kind === 'paint' ? 'Improve' : 'Draw again'), del = make('button', '', 'Remove'); row.append(again);
       if (H && kind === 'paint' && s.brief) { const c = make('button', '', 'Compare'); c.disabled = !!s.comparing; c.onclick = () => compare(s, book); row.append(c); } swapper(row); maker(row); row.append(del); about.append(row);
       again.onclick = () => ask(wish => { if (kind === 'paint') return improve(s, book, wish); if (H) for (const k of ['svg', 'img', 'parts', 'top', 'above']) delete s[k]; paused = false; s.wish = wish; draw(s, true); });
-      del.onclick = () => { const was = { ...s }; Clear.unlight(); if (o.passage) { Object.assign(s, { svg: '', img: '', top: null, above: false, parts: null, versions: null, caption: '', filled: [], failed: '', skip: true }); f.draw(); saveScene(book, s); say('Picture removed.', 'Undo', () => { Object.assign(s, was); f.draw(); saveScene(book, s); }, 8000); } else { f.hidden = true; if (book.keep) store.del(`${book.id}/scenes/${s.id}`).catch(trouble); say('Picture removed.', 'Undo', () => { f.hidden = false; if (book.keep) saveScene(book, s); }, 8000); } }; };
+      del.onclick = () => { const was = { ...s }; Clear.unlight(); if (o.passage) { Object.assign(s, { svg: '', img: '', top: null, above: false, parts: null, versions: null, caption: '', filled: [], failed: '', skip: true }); B?.open?.delete(s.id); redraw(s); saveScene(book, s); say('Picture removed.', 'Undo', () => { Object.assign(s, was); redraw(s); saveScene(book, s); }, 8000); } else { f.hidden = true; if (book.keep) store.del(`${book.id}/scenes/${s.id}`).catch(trouble); say('Picture removed.', 'Undo', () => { f.hidden = false; if (book.keep) saveScene(book, s); }, 8000); } }; };
     more.onclick = () => { open = !open; show(); }; show();
   };
   f.draw(); return f;
 }
-const redraw = s => s.fig && (view === 'reader' && !wide.matches ? keepPlace(() => s.fig.draw()) : s.fig.draw());
+const redraw = s => view === 'reader' && B ? (s.fig || wide.matches) && keepPlace(() => { s.fig?.draw(); arrange(); }, s) : s.fig?.draw();
 
 // One request at a time. Shows the drawing as it is being made.
 async function run(s, label, prompt, opts = {}) {
@@ -357,7 +386,7 @@ async function work() {
     const w = await H.call(`/api/work/${B.book.id}?since=${B.since || 0}`); if (B !== mine) return; if (old(w.now)) throw { code: 'old' }; B.since = w.now; if (w.pic && w.pic !== B.book.pic) { B.book.pic = w.pic; for (const s of B.scenes.values()) if (has(s)) redraw(s); } B.book.cover ||= w.cover; B.work = w; B.mem = { ...B.mem, ...w.mem, looks: w.mem.looks || B.mem.looks }; if (w.atlas) { B.atlas = w.atlas; B.atlasAt = w.now; } companion.changed();
     if (w.style && !B.book.style) { B.book.style = w.style; B.book.guide = w.guide; say(`${Art.STYLES[w.style].name}. ${w.guide?.why || ''}`, 'Change', options, 9000); }
     for (const d of w.scenes) { const s = B.scenes.get(d.id); if (s?.comparing || (s && job?.s === s)) continue; if (s) { for (const k of ['svg', 'img', 'top', 'above', 'parts', 'doubts', 'fixing', 'other', 'failed', 'versions', 'brief', 'where', 'people', 'stopped', 'skip', 'redo']) if (!(k in d)) delete s[k]; Object.assign(s, d, { jpeg: null, busy: '' }); redraw(s); } else { B.scenes.set(d.id, d); place(d); } }
-    for (const id of w.gone || []) { const s = B.scenes.get(id); if (s && !has(s)) { s.fig?.remove(); B.scenes.delete(id); } }
+    for (const id of w.gone || []) { const s = B.scenes.get(id); if (s && !has(s)) { s.fig?.remove(); B.scenes.delete(id); arrange(); } }
     for (const s of B.scenes.values()) { const t = has(s) ? '' : w.painting[s.id] || ''; if (job?.s !== s && (s.busy || '') !== t && !has(s)) { s.busy = t; redraw(s); } }
     if (Plan.off(B.book)) { workTimer = setTimeout(work, 30000); return; } const pl = JSON.stringify([w.stopped, w.paused && [w.paused.text, Math.round(w.paused.until / 60000)]]); if (pl !== B.pausedAs) { B.pausedAs = pl; for (const s of B.scenes.values()) if (s.busy && !has(s) && job?.s !== s) redraw(s); }   // only a picture the reader asked for says that it waits
     reach(true); drawingNote();
@@ -367,7 +396,7 @@ async function work() {
 let lost = 0; const waits = p => p.text + (p.until && !p.signin ? ` Drawing goes on by itself ${new Date(p.until).toDateString() === new Date().toDateString() ? 'at' : new Date(p.until).toLocaleDateString([], { weekday: 'long' }) + ' at'} ${new Date(p.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : '');
 const progress = w => w?.stopped && !w.off && w.mode !== 'tap' ? `${w.drawn} of ${w.found} pictures drawn. All drawing is stopped.` : w?.paused && !w.off ? `${w.drawn} of ${w.found} pictures drawn. ${waits(w.paused)}` : w?.off ? 'Pictures are turned off for this book.' : !w || !w.parts ? '' : (w.placesOnly ? 'Only places without people are drawn for this book. ' : '') + ( w.old ? `${w.drawn - w.old} of ${w.drawn} pictures repainted.` : w.drawn >= w.found && w.scanned >= w.parts ? `All ${w.drawn} pictures are drawn.` : `${w.drawn} drawn${w.scanned < w.parts ? `, book ${Math.round(w.scanned / w.parts * 100)}% scanned` : ` of ${w.found}`}.`);
 let tickTimer, posTimer; const later = () => { clearTimeout(tickTimer); tickTimer = setTimeout(tick, 900); };
-function settled() { if (!B) return; const c = chapterOf(B.at); if (+$('chapter').value !== c) $('chapter').value = c; pane(); later(); clearTimeout(posTimer); posTimer = setTimeout(() => { if (B && B.book.pos !== B.at) { B.book.pos = B.at; saveBook(B.book); } }, 2500); }
+function settled() { if (!B) return; const c = chapterOf(B.at); if (+$('chapter').value !== c) $('chapter').value = c; later(); clearTimeout(posTimer); posTimer = setTimeout(() => { if (B && B.book.pos !== B.at) { B.book.pos = B.at; saveBook(B.book); } }, 2500); }
 // Turning the device lays the text out again; the paragraph being read stays where it was.
 let width = innerWidth, turn = 0;
 addEventListener('resize', () => {
@@ -397,7 +426,7 @@ $('chooseGo').onclick = () => {
 function request(at) {              // one picture of these paragraphs, or of the words picked in them
   const id = Plan.key(at), was = B.scenes.get(id);
   if (was && has(was)) { say('There is already a picture of exactly this passage. To change it, use its ⋯ menu.', 'OK'); return; } if (was?.busy) { say('That picture is already on its way.', 'OK', null, 6000); return; }
-  const s = was || { id, ...at, title: at.pick ? 'This part' : at.p === at.q ? 'This paragraph' : 'These paragraphs', kind: 'moment', who: [] }; B.scenes.set(id, s); B.held = s; place(s); paused = false; draw(s, true); if (!wide.matches && s.fig?.getBoundingClientRect().top > innerHeight - 40) say(`The picture will appear under ${at.p === at.q ? 'this paragraph' : 'the last of these paragraphs'}.`, 'OK', null, 6000);
+  const s = was || { id, ...at, title: at.pick ? 'This part' : at.p === at.q ? 'This paragraph' : 'These paragraphs', kind: 'moment', who: [] }; B.scenes.set(id, s); place(s, true); paused = false; draw(s, true); if (!wide.matches && s.fig?.getBoundingClientRect().top > innerHeight - 40) say(`The picture will appear under ${at.p === at.q ? 'this paragraph' : 'the last of these paragraphs'}.`, 'OK', null, 6000);
 }
 
 // ---- select any words, and "Draw selected" appears beside them. The device's own menu and copying stay as they are.
@@ -448,8 +477,9 @@ addEventListener('scroll', () => { if (!$('whois').hidden && Math.abs(scrollY - 
 addEventListener('click', ev => { if (!ev.target.closest('#words,#whois')) noWho(); }, true); addEventListener('keydown', e => { if (e.key === 'Escape') noWho(); });
 $('words').addEventListener('click', ev => {     // tap any paragraph to ask for a picture of it
   const p = ev.target.closest('p[data-i]'), old = $('words').querySelector('.ask'); if (ev.target.closest('figure,.ask')) return; keepPlace(() => old?.remove()); if (!chosen && whois(ev)) return;
-  if (!p || String(getSelection()) || (old && old.previousSibling === p)) return; const i = +p.dataset.i, on = [...B.scenes.values()].find(s => !s.pick && s.p <= i && s.q >= i); if (on) return;
-  const box = make('span', 'ask'), b = make('button', '', 'Draw this paragraph'); box.append(b); b.onclick = () => { box.remove(); const s = { id: `s${i}-${i}`, p: i, q: i, title: 'This paragraph', kind: 'moment', who: [] }; B.scenes.set(s.id, s); place(s); paused = false; draw(s, true); }; p.after(box);
+  if (!p || String(getSelection()) || (old && old.previousSibling === p)) return; const i = +p.dataset.i, on = [...B.scenes.values()].find(s => !s.pick && s.p <= i && s.q >= i);
+  if (on) { if (wide.matches && !has(on)) { if (B.open?.delete(on.id)) keepPlace(arrange, on); else place(on, true); } return; }   // a passage still waiting for its picture: the button for it, or away again
+  const box = make('span', 'ask'), b = make('button', '', 'Draw this paragraph'); box.append(b); b.onclick = () => { box.remove(); const s = { id: `s${i}-${i}`, p: i, q: i, title: 'This paragraph', kind: 'moment', who: [] }; B.scenes.set(s.id, s); place(s, true); paused = false; draw(s, true); }; p.after(box);
 });
 const leave = () => { noWho(); getSelection().removeAllRanges(); clearTimeout(workTimer); told = ''; if (B) { clearTimeout(posTimer); B.book.pos = B.at; saveBook(B.book); } job?.ctl.abort(); choose(); B = null; show('library'); };
 $('back').onclick = leave; $('chapter').onchange = e => goTo(B.book.chapters[+e.target.value].at);
