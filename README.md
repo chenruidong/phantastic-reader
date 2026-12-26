@@ -1,3 +1,5 @@
+English | [简体中文](README.zh-CN.md)
+
 # Phantastic
 
 A book reader for people with aphantasia. It paints visual passages beside the text—from eye level and from above—and builds character pages and a map of places up to the page you are on.
