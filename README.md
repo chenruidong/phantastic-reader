@@ -8,6 +8,32 @@ for scenes and drawn are sent to the drawing tool you choose, under your own pla
 
 This is an early version. It has been used on one person's devices so far.
 
+## Examples
+
+All screenshots below are real captures from the Mac app, anchored in Chapter VIII ("The Deadly Poppy Field") of L. Frank Baum's 1900 [*The Wonderful Wizard of Oz*](https://www.gutenberg.org/ebooks/55) (U.S. public-domain text and EPUB from Project Gutenberg). Starting from the paragraph where the travelers come upon the poppies, the reader can choose what kind of help they want without losing their place: picturing the scene, remembering a character, or getting oriented.
+
+### Illustrate this paragraph
+
+Tap any paragraph (or let the reader draw as you go) to paint the passage beside the text. The scene follows Baum's book rather than the 1939 film — Dorothy wears silver shoes, not ruby slippers, along with her faded blue-and-white gingham dress, pink sunbonnet and the Witch of the North's shining mark on her forehead.
+
+![Chapter VIII poppy-field passage beside a calm painting of Dorothy in silver shoes and her companions in a field of scarlet poppies](examples/poppy-field.png)
+
+Tap **From above** in the corner of a scene to switch the same passage to an overhead view of how the figures and ground sit together:
+
+![The same Chapter VIII poppy-field passage with the picture toggled to the view from above](examples/poppy-field-above.png)
+
+### Show this character
+
+Tap a character's name or open **People** over the page to see a portrait alongside verbatim lines the book has revealed so far — here, Chapters V, VI and VIII only, with nothing from later chapters. Below **In the book**, a **Not in the book** list flags details the painter had to guess (such as the tilted tin funnel cap, which Baum's text never describes).
+
+![People page for the Tin Woodman opened over Chapter VIII, showing his portrait and verbatim quotes from Chapters V, VI and VIII](examples/tin-woodman.png)
+
+### Show where we are
+
+Open **Places** over the page for a map of how the places reached so far connect — here, the broad river, the poppy field, the green fields beyond it, and the Road of Yellow Brick leading toward the Emerald City. Solid lines appear only where the book states a compass direction; dashed lines mean the book joins the places without giving one.
+
+![Places map opened over Chapter VIII, connecting the broad river, the poppy field, the green fields, and the Road of Yellow Brick](examples/places-map.png)
+
 ## Install on a Mac
 
 With [Homebrew](https://brew.sh), on macOS 15 or later:
@@ -80,7 +106,7 @@ The apps are built and installed with `apps/scripts/install.sh`. See [their READ
 ## Books and pictures
 
 The library is in `helper/data/`, which Git ignores. Set `DATA` to keep it somewhere else. An app that carries the helper keeps the library in
-`~/Library/Application Support/Phantastic/Library`, outside the app, so replacing or deleting the app leaves the books alone. Never commit books, passages from them or pictures made from them.
+`~/Library/Application Support/Phantastic/Library`, outside the app, so replacing or deleting the app leaves the books alone. Never commit your own books, passages from them or pictures made from them (the captures in `examples/` use the public-domain 1900 edition of *The Wonderful Wizard of Oz*).
 
 ## Settings
 
