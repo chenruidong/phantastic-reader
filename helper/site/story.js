@@ -102,6 +102,8 @@ Reply with only JSON:
   }
   const land = (book, lines) => `The places of a book will be shown on a map whose background is a painted land, seen from high above. Describe that land for the painter in your own words, 25 to 60 words: what kind of ground, growth, water, snow or city it is in general, its colours and light, and for another world what makes it look unlike the Earth. Only the general character. No single building, road, river or landmark, because the reader would take it for something the book describes, no people and no names. If the book leaves something open, choose what is plain.\n\nBOOK: ${book.title}\n${book.guide?.world ? 'TIME AND PLACE: ' + book.guide.world + '\n' : ''}WHAT THE BOOK SAYS SO FAR\n${lines.map(l => '- ' + l).join('\n') || '- nothing yet'}\n\nReply with only JSON: {"land":""}`;
   const ground = text => `Paint the background of a map: plain land seen straight down from high above, filling the whole picture edge to edge.\n\nTHE LAND: ${text}\n\nSoft, calm painting with quiet, slightly pale colours and little contrast, because small labels will stand on it. Even all over: no centre, no landmark, no single building, road, border, compass or marker. No people, no animals, no lettering, no frame, no horizon.`;
+  const placeOwn = (book, who, lines, looks) => `Describe one place from a book in your own words, 20 to 45 words, for a small circular map vignette. Use only what stands below and the book's general setting, never the book's own phrases, and nothing from later in the book. Focus on one clear visual landmark, terrain or feature, its colours and light. Leave out people.\n\nBOOK: ${book.title}\n${book.guide?.world ? 'TIME AND PLACE: ' + book.guide.world + '\n' : ''}PLACE: ${who}\nWHAT THE BOOK SAYS SO FAR\n${[...lines.map(l => '- "' + l + '"'), ...looks.map(l => '- ' + l)].join('\n') || '- only named so far'}\n\nReply with only JSON: {"place":""}`;
+  const spot = text => `Paint a small, clear storybook map vignette of one place, filling the whole picture edge to edge so it crops cleanly to a circle.\n\nTHE PLACE: ${text}\n\nSimple matte gouache painting, like a gentle storybook illustration: one clear central landmark or landscape shape, bold readable silhouette and true colours so it can be told at a glance when small, soft daylight. No people, no lettering, no border, no circular frame.`;
 
   // What in someone's portrait does not come from the book, and what goes against it.
   const compare = (who, lines, note, looks, pic) => `${pic ? `The attached picture is a portrait of ${who}, a person in a book.` : `Below is how ${who}, a person in a book, has been shown in pictures.`} The reader wants to know which parts come from the book and which the painter chose.\n\nTHE BOOK SAYS\n${[...lines.map(l => `- "${l}"`), ...looks.map(l => '- ' + l)].join('\n') || '- nothing about how they look'}\n${note ? `\nHOW THEY WERE DESCRIBED TO THE PAINTER\n${note}\n` : ''}\n"chosen": what ${pic ? 'the picture shows' : 'that description says'} about their looks and clothes that the book does not say, 3 to 7 short phrases of at most 8 words, the most striking first (age, build, hair, skin, clothes).\n"against": what goes against the book's words, the same way; empty if nothing does. Something the book mentions that is only hidden from view is not against it.\n\nReply with only JSON: {"chosen":[""],"against":[""]}`;
@@ -158,8 +160,6 @@ Reply with only JSON:
     for (const l of links) if (l.rel === 'in' && !l.b.up) { let x = l.a, loop = false; for (let n = 0; x && n < 40; n++, x = x.up) if (x === l.b) loop = true; if (!loop) { l.b.up = l.a; l.b.upLine = l; } }
     // "Mill storage area" is part of the Mill by its name alone.
     for (const s of spots) if (!s.up && PART.test(s.name)) { const n = bare(s.name), o = spots.filter(x => x !== s && n.startsWith(bare(x.name) + ' ')).sort((a, b) => b.name.length - a.name.length)[0]; let x = o; while (x && x !== s) x = x.up; if (o && !x) s.up = o; }
-    // What stands next to, above or a stated way from something on a world is taken to be on it too. It is only a guess, so it is marked as one.
-    for (let go = true; go;) { go = false; for (const l of links) if (l.rel === 'by' || l.rel === 'up' || l.rel === 'down' || DIRS[l.rel]) for (const [s, o] of [[l.a, l.b], [l.b, l.a]]) { const u = o.up || o.with; let x = u; while (x && x !== s) x = x.up || x.with; if (u && !x && !s.up && !s.with && s !== u) { s.with = u; go = true; } } }
     // real places: under their world, at their true position. Without a map of that world they are places like any other.
     const g = atlas?.grounds?.[from], real = g?.real || {}, worlds = Object.fromEntries(Object.entries(g?.worlds || {}).filter(([, w]) => w)), bodies = g?.bodies || {};
     for (const s of [...spots]) { s.body = s.names.map(n => bodies[n]).find(b => worlds[b]) || ''; const r = s.names.map(n => real[n]).find(r => worlds[r?.w]); if (r) s.real = r; }
@@ -170,7 +170,11 @@ Reply with only JSON:
     // the way the main character has gone so far; other people's stops are left out
     const told = here(g?.route), heads = people([...new Set(told.map(l => l.who))]).map(p => ({ ...p, n: told.filter(l => p.names.includes(l.who)).length })).sort((a, b) => b.n - a.n)[0], way = heads ? told.filter(l => heads.names.includes(l.who)).map(l => { const s = spot(l.b); if (worlds[l.real?.w]) s.real ??= l.real; else if (worlds[l.said?.w]) s.said ??= l.said; return { s, at: l.at, quote: l.quote, how: l.how }; }) : [];
     for (const s of [...spots]) if (s.real || s.said) { const w = (s.real || s.said).w; let p = spots.find(x => x.body === w); if (!p) spots.push(p = { name: worlds[w].name, names: [worlds[w].name], lines: [], links: [], up: null, body: w }); let x = s; while (x.up) x = x.up; if (x !== p && !x.body) { x.up = p; x.with = null; } }
-    for (const s of spots) { const seen = new Set(); let x = s; while (x && !x.body && !seen.has(x)) { seen.add(x); x = x.up || x.with; } s.world = x?.body || ''; }
+    // What stands next to or above something on a world or main region is taken to be in it too, largest container first so a small sub-place does not capture places outside it.
+    const kids = s => spots.filter(x => x.up === s).length, roots = spots.filter(s => !s.up && (s.body || kids(s) >= 2)).sort((a, b) => !!b.body - !!a.body || kids(b) - kids(a));
+    for (const root of roots) for (let go = true; go;) { go = false; for (const l of links) if (l.rel === 'by' || l.rel === 'up' || l.rel === 'down' || DIRS[l.rel]) for (const [s, o] of [[l.a, l.b], [l.b, l.a]]) { const u = o.up || o.with; let x = u; while (x && x !== s) x = x.up || x.with; if (u === root && !x && !s.up && !s.with && s !== root) { s.with = root; go = true; } } }
+    const pics = g?.spots || {};
+    for (const s of spots) { const seen = new Set(); let x = s; while (x && !x.body && !seen.has(x)) { seen.add(x); x = x.up || x.with; } s.world = x?.body || ''; const m = Object.entries(pics).find(([n, v]) => v?.img && v.at <= at && s.names.some(k => samePlace(k, n) === 2)); if (m) s.pic = m[1].img; }
     for (const l of links) { l.a.links.push(l); if (l.b !== l.a) l.b.links.push(l); } for (const s of spots) { s.lines = uniq(s.lines); s.times = count(s.names); s.inside = spots.filter(x => (x.up || x.with) === s); }
     return { cast, spots, worlds, route: { who: heads?.name || '', stops: way }, painted: g?.img || '', links: links.filter(l => l.rel !== 'in' && l.a !== l.b) };
   }
@@ -209,18 +213,21 @@ Reply with only JSON:
     return { lon: lon > 180 ? lon - 360 : lon, lat: (lo + hi) / 2, k };
   }
   // Where the places go on the page. Stated directions are kept; everything else is only spread out so that it can be read.
-  function layout(nodes, joins, width, cell = [112, 128]) {
-    const n = nodes.length, p = new Map(nodes.map((s, i) => { const t = i * 2.4, r = 60 * Math.sqrt(i); return [s, [Math.cos(t) * r, Math.sin(t) * r]]; })), L = 165;
+  function layout(nodes, joins, width, cell) {
+    const wide = width >= 640, gap = cell || (wide ? [152, 134] : [126, 136]), L = wide ? 186 : 168;
+    const n = nodes.length, p = new Map(nodes.map((s, i) => { const t = i * 2.4, r = 72 * Math.sqrt(i); return [s, [Math.cos(t) * r * (wide ? 1.75 : 1), Math.sin(t) * r * (wide ? .52 : 1)]]; }));
+    const separate = (scale = .5) => { for (let i = 0; i < n; i++) for (let m = i + 1; m < n; m++) { const a = p.get(nodes[i]), b = p.get(nodes[m]), dx = b[0] - a[0] || .1, dy = b[1] - a[1] || .1, ox = gap[0] - Math.abs(dx), oy = gap[1] - Math.abs(dy); if (ox > 0 && oy > 0) { if (ox < oy) { const s = Math.sign(dx) * ox * scale; a[0] -= s; b[0] += s; } else { const s = Math.sign(dy) * oy * scale; a[1] -= s; b[1] += s; } } } };
     for (let k = 0; k < 700; k++) {
       const soft = k < 500 ? 1 : .4;
       for (const j of joins) { const a = p.get(j.a), b = p.get(j.b), dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1; let mx, my, f; if (j.dir) { const [ux, uy] = DIRS[j.dir], m = Math.max(L, Math.min(d, 2 * L)); mx = ux * m - dx; my = uy * m - dy; f = .3; } else { mx = dx / d * (L - d); my = dy / d * (L - d); f = .06 * soft; } a[0] -= mx * f / 2; a[1] -= my * f / 2; b[0] += mx * f / 2; b[1] += my * f / 2; }
-      for (let i = 0; i < n; i++) for (let m = i + 1; m < n; m++) { const a = p.get(nodes[i]), b = p.get(nodes[m]), dx = b[0] - a[0] || .1, dy = b[1] - a[1] || .1, ox = cell[0] - Math.abs(dx), oy = cell[1] - Math.abs(dy); if (ox > 0 && oy > 0) { if (ox < oy) { const s = Math.sign(dx) * ox * .5; a[0] -= s; b[0] += s; } else { const s = Math.sign(dy) * oy * .5; a[1] -= s; b[1] += s; } } }
-      if (k < 500) for (const q of p.values()) q[0] *= .985;      // tall rather than wide, for a phone
+      separate(.5);
+      if (k < 500) for (const q of p.values()) { if (wide) q[1] *= .955; else q[0] *= .985; }      // wide on desktop, tall on a phone
     }
-    const X = [...p.values()].map(q => q[0]), Y = [...p.values()].map(q => q[1]), w = Math.max(width, Math.max(...X) - Math.min(...X) + cell[0] + 16), h = Math.max(...Y) - Math.min(...Y) + cell[1] + 24, sx = (w - (Math.max(...X) - Math.min(...X))) / 2 - Math.min(...X), sy = cell[1] / 2 + 8 - Math.min(...Y); for (const q of p.values()) { q[0] += sx; q[1] += sy; }
+    for (let k = 0; k < 40; k++) separate(.55);
+    const X = [...p.values()].map(q => q[0]), Y = [...p.values()].map(q => q[1]), w = Math.max(width, Math.max(...X) - Math.min(...X) + gap[0] + 16), h = Math.max(...Y) - Math.min(...Y) + gap[1] + 24, sx = (w - (Math.max(...X) - Math.min(...X))) / 2 - Math.min(...X), sy = gap[1] / 2 + 8 - Math.min(...Y); for (const q of p.values()) { q[0] += sx; q[1] += sy; }
     // a direction that could not be kept, because the book's own words clash, is not shown as sure
     for (const j of joins) { const a = p.get(j.a), b = p.get(j.b), d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = DIRS[j.dir]; j.sure = !!u && ((b[0] - a[0]) * u[0] + (b[1] - a[1]) * u[1]) / d / Math.hypot(...u) > .82; }
     return { at: p, w, h, compass: joins.some(j => j.sure) };
   }
-  return { person, named, looksOf, standout, ask, take, doubt, kept, exact, compare, compared, own, people, known, level, view, layout, globe, frame, candidates, pin, COORDS, HOW, onMap, big, candidate, travels, routing, stops, placing, placed, land, ground, says, COMPASS };
+  return { person, named, looksOf, standout, ask, take, doubt, kept, exact, compare, compared, own, people, known, level, view, layout, globe, frame, candidates, pin, COORDS, HOW, onMap, big, candidate, travels, routing, stops, placing, placed, land, ground, placeOwn, spot, says, COMPASS };
 })();
