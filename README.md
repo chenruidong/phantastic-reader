@@ -1,86 +1,98 @@
+English | [简体中文](README.zh-CN.md)
+
 # Phantastic
 
-A book reader for people with aphantasia, who cannot picture things in their mind. It finds the visual descriptions in a book and shows
-each one as a picture beside its passage: a calm painting with a few numbered labels, from eye level and from above.
+A book reader for people with aphantasia. It paints visual passages beside the text—from eye level and from above—and builds character pages and a map of places up to the page you are on.
 
-It is for one person at a time. The library stays on your own Mac, and only your own devices can reach it. The parts of a book that are read
-for scenes and drawn are sent to the drawing tool you choose, under your own plan with it.
+Your library stays on your Mac, reachable only from your own devices; drawing uses your own signed-in CLI (`claude`, `codex`, or `agy`).
 
-This is an early version, run from source. It has been used on one person's devices so far.
+## Examples
 
-## What is here
+All screenshots are from Chapter VIII ("The Deadly Poppy Field") of [*The Wonderful Wizard of Oz*](https://www.gutenberg.org/ebooks/55). Without losing your place, choose whether to picture the scene, remember a character, or get oriented:
 
-| Folder | What it is |
-|---|---|
-| `helper/` | The helper that runs on the Mac. It serves the reader, keeps the library and draws the pictures. |
-| `helper/site/` | The reader itself, a web page. The helper needs this folder beside it. |
-| `apps/` | One Swift app for iPhone, iPad and Mac that shows the reader, keeps opened books for offline use and reads aloud. See [its README](apps/README.md). |
+![Chapter VIII poppy-field passage beside a painting of Dorothy in silver shoes and her companions in scarlet poppies](examples/poppy-field.png)
 
-In `helper/`:
+*Illustrate this paragraph: scarlet poppies beside the text, faithful to Baum's book (silver shoes, not ruby slippers).*
 
-- `helper.mjs` is the server. It decides who may come in and runs the drawing tools.
-- `work.mjs` illustrates books in the background, starting from the reading position.
-- `worlds.mjs` finds real maps for the places in a book. `worlds/` holds the map of the Earth.
-- `soften.js` blurs parts of a picture.
-- `install.sh` keeps the helper running and opens it to your tailnet.
+![The same Chapter VIII poppy-field passage toggled to the view from above](examples/poppy-field-above.png)
 
-In the reader, the gallery shows a book's pictures and takes you to their passages, and Drawings lists what is being drawn, in line and done,
-with buttons to stop and start it. Both are in `helper/site/panels.js`. One picture can also be drawn from several chosen paragraphs, or from any words you select.
-People has a page for each person with what the book says about them, and Places is a map of how the book's places are joined, both up to
-the page you are on. Where a book is set in real places, the map is a real one. They are in `helper/site/companion.js` and `helper/site/story.js`.
+*From above: tap the corner toggle for an overhead view of the same scene.*
 
-## What it needs
+![People page for the Tin Woodman opened over Chapter VIII](examples/tin-woodman.png)
 
-- A Mac with Node.js and Python 3 (used so far with Node 26). There are no packages to install and no build step for the helper.
-- At least one of these command line tools, signed in: Claude Code (`claude`), Codex (`codex`) or Antigravity (`agy`). Drawing uses your own
-  plan with that tool, and the text to be drawn is sent to it. API keys in the environment are ignored.
-- Tailscale, to read on other devices, and for the apps.
-- Xcode, only to build the apps. They need macOS 15, or iOS or iPadOS 18, or later. An iPhone or iPad also needs an Apple developer team to sign for.
-- An internet connection: the page loads its fonts from Google Fonts, and JSZip and PDF.js from cdnjs.
+*Show this character: Tin Woodman from Chapters V–VIII only, separating book quotes from details the painter guessed.*
 
-## Set up
+![Places map opened over Chapter VIII showing the Land of Oz](examples/places-map.png)
 
-Copy the settings you need. Git ignores the copies.
+*Show where we are: the river, poppy field, and road toward the Emerald City—solid lines for stated compass directions, dashed where guessed.*
 
-    cp helper/site/private.example.js helper/site/private.js     # optional: books that never get pictures, and the page shortcut's address
-    cp apps/local.xcconfig.example apps/local.xcconfig           # for the apps: signing team, identifier and the helper's address
+## Install
 
-Try the helper on this computer only, with an empty library somewhere else:
+macOS 15+, via [Homebrew](https://brew.sh):
 
-    PORT=8899 DATA=/tmp/reader-data node helper/helper.mjs
+```bash
+brew install --cask chenruidong/tap/phantastic
+```
 
-Then open http://localhost:8899.
+Open **Phantastic** from Applications and add a book. Reading works immediately; drawing requires a signed-in CLI (`claude`, `codex`, or `agy` — API keys in the environment are ignored).
 
-Keep it running, and open it to your own tailnet:
+- `brew upgrade --cask phantastic` — upgrade (finishes any active drawing first).
+- `brew uninstall --cask phantastic` — remove the app; books stay in `~/Library/Application Support/Phantastic` (add `--zap` to trash them too).
 
-    helper/install.sh             # helper/install.sh remove undoes it and keeps the library
+The iPhone and iPad app is built [from source](apps/README.md).
 
-**Before running `install.sh`:** it points the one background service at the folder it is run from. If a reader is already installed from
-another folder, this copy takes its place and starts with an empty library. Move the `data` folder first, with the helper stopped.
+## Other devices
 
-The apps are built and installed with `apps/scripts/install.sh`. See [their README](apps/README.md).
+With `helper/install.sh` this is automatic. With the Homebrew app (on a Mac signed in to [Tailscale](https://tailscale.com)):
 
-## Books and pictures
+1. Put your Tailscale login and host in `~/Library/Application Support/Phantastic/settings.json`:
+   `{"owner": "someone@example.com", "hosts": "mac.example.ts.net:10000"}`
+2. Restart the helper: `launchctl kickstart -k gui/$(id -u)/com.chenruidong.PhantasticReader.helper`
+3. Expose it to your tailnet: `tailscale serve --bg --https=10000 http://127.0.0.1:8893`
 
-The library is in `helper/data/`, which Git ignores. Set `DATA` to keep it somewhere else. Never commit books, passages from them or pictures made from them.
+Then open `https://mac.example.ts.net:10000` on the other device. Only that login is let in.
 
-## Real maps
+## From source
 
-The map of the Earth comes with the reader. When a book is set on another world with official place names and an open map, that map is fetched
-once and kept. A place on the Earth that isn't on the built-in list is looked up on Wikidata. These lookups send the name of the world or
-place, never text from the book. Start the helper with `LOOKUP=off` to stop them. If no real place is found, the background is painted.
+Needs Node.js and Python 3 (no npm packages or build step for the helper). Xcode is only needed for the [Swift apps](apps/README.md) (macOS 15+ / iOS & iPadOS 18+).
 
-## Tests
+```bash
+cp helper/site/private.example.js helper/site/private.js   # optional: skip-list books and page shortcut
+cp apps/local.xcconfig.example apps/local.xcconfig         # optional: signing team & helper host for the apps
 
-`apps/scripts/test.sh` runs the apps' tests against a stand-in for the helper. The helper and the page have no automated tests yet.
+PORT=8899 DATA=/tmp/reader-data node helper/helper.mjs     # local test at http://localhost:8899
+helper/install.sh                                          # run in background + serve on tailnet (`remove` undoes)
+apps/scripts/test.sh                                       # run Swift app tests against a mock helper
+```
+
+> `helper/install.sh` points the single background service at the folder it is run from; move `helper/data/` first if replacing an existing install.
+
+## Settings & data
+
+- **Library:** `helper/data/` (source) or `~/Library/Application Support/Phantastic/Library` (Homebrew app), git-ignored. Never commit your own books or drawings.
+- **Config:** `~/Library/Application Support/Phantastic/settings.json` supports `port`, `owner`, `hosts`, and `lookup` (see top of `helper/helper.mjs`); `Library/private.js` lists books that never get pictures.
+- **Maps:** Earth ships built in; other real worlds and missing Earth places are looked up by name only (never book text) on Wikidata/open maps, or painted when fictional. Set `LOOKUP=off` to disable lookups.
+
+## Layout
+
+```
+helper/
+  helper.mjs       HTTP server, auth, and CLI drawing runner
+  work.mjs         background illustration queue from reading position
+  worlds.mjs       real-world map lookup (`worlds/` holds Earth)
+  soften.js        blurs parts of a picture
+  install.sh       LaunchAgent + Tailscale Serve setup
+  site/            web reader (gallery, Drawings, People, Places)
+apps/              Swift app for iPhone, iPad, and Mac (offline cache + read aloud; see apps/README.md)
+```
 
 ## Credit
 
-Logo design: Vivien Gu.
+Logo: Vivien Gu.
 
-The ideas of a map of places and of character pages come from Mira (https://github.com/liuyuze2005/mira).
+Map of places and character pages come from [Mira](https://github.com/liuyuze2005/mira).
 
-Maps and place names: Natural Earth, NASA, USGS Astrogeology, the IAU Gazetteer of Planetary Nomenclature and Wikidata. See [NOTICE](NOTICE).
+Map data: Natural Earth, NASA, USGS Astrogeology, IAU Gazetteer of Planetary Nomenclature, and Wikidata (see [NOTICE](NOTICE)).
 
 ## License
 

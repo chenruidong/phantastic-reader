@@ -60,7 +60,7 @@ const need = async book => { if (Plan.off(book || (view === 'reader' ? B?.book :
 function show(v) {
   view = v; if (H && v === 'library') localStorage.removeItem('open'); for (const id of ['library', 'reader', 'page']) $(id).hidden = id !== v; say('');
   if (v !== 'library' && books.size) $('notice').hidden = true; if (v !== 'page' && location.hash === '#page') history.replaceState(null, '', '#library'); scrollTo(0, 0);
-  if (v === 'library') { shelf(); watch(); }
+  if (v === 'library') { shelf(); watch(); setup(); }
 }
 const H = window.helper || null, has = s => !!(s.svg || s.img), engineNow = () => !H ? 'claude' : !H.state || H.state[settings.by] === 'ready' ? settings.by : ['codex', 'agy', 'claude'].find(e => H.state?.[e] === 'ready') || 'codex';
 const picture = async (s, style, w) => { if (s.parts) style = null; if (s.img) return (await fetch('/pics/' + s.img)).blob(); const c = await Art.paint(s.svg.includes('xmlns=') ? s.svg : Art.clean(s.svg), style, w), blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .9)); c.width = c.height = 0; return blob; };
@@ -98,6 +98,14 @@ function fillShelf() {
     if (w && !w.off) { if (w.mode !== 'tap' && w.place > 1) add('Draw this one next', () => tell({ next: true })); add(w.mode === 'tap' ? 'Draw this book' : 'Stop drawing this book', () => { if (w.mode === 'tap') delete b.hold; tell({ mode: w.mode === 'tap' ? 'ahead' : 'tap', ...(w.mode === 'tap' ? { resume: true } : { stop: true }) }); }); if (w.paused && !w.paused.soft && !H.away) add('Try now', () => tell({ resume: true })); }
     add('Remove book', x => { if (x.textContent === 'Remove book') { x.textContent = 'Remove it and its pictures?'; return; } menuFor = ''; books.delete(id); shelf(); removeBook(id); }, 'warn');
   }
+}
+// What is missing before anything can be drawn, in plain words. Only shown while no drawing tool is ready.
+const TOOLS = [['codex', 'Codex, from OpenAI', 'paints pictures', 'brew install --cask codex', 'codex login'], ['agy', 'Antigravity, from Google', 'paints pictures', 'brew install --cask antigravity-cli', 'agy'], ['claude', 'Claude Code, from Anthropic', 'makes simpler line drawings', 'brew install --cask claude-code', 'claude auth login']];
+function setup() {
+  const st = H?.state; $('setup').hidden = !st || !!H.away || Object.values(st).includes('ready'); if ($('setup').hidden) return;
+  $('tools').replaceChildren(...TOOLS.map(([k, name, does, get, sign]) => {
+    const li = make('li'), there = st[k] !== 'missing'; li.append(make('b', '', name), ` ${does}. ${there ? 'It is on your Mac but not signed in:' : 'Not found on your Mac:'}`);
+    for (const c of there ? [sign] : [get, sign]) li.append(make('code', '', c)); return li; }));
 }
 const old = t => t && Math.abs(Date.now() - t) > 180000;     // an answer kept from earlier, shown while the Mac is away, says nothing about now
 const look = async () => { try { const l = await H.call('/api/work'); H.work = l; reach(!Object.values(l).some(w => old(w.now))); } catch (e) { reach(false); throw e; } finally { if (view === 'library') fillShelf(); } };
@@ -506,7 +514,7 @@ $('when').onchange = e => {                       // on the Mac this is kept for
 const textSize = () => document.documentElement.style.setProperty('--size', settings.size + 'px');
 $('size').oninput = e => { settings.size = +e.target.value; keepPlace(textSize); }; $('size').onchange = saveSettings;
 async function removeBook(id) { books.delete(id); try { if (H) await store.del(id);   // first, so the Mac stops drawing it
-  if (H) for (const s of await store.list(id + '/scenes')) for (const n of new Set([s.img, s.top?.img, s.other?.img, s.other?.top?.img, ...Object.values(s.versions || {}).map(v => v.img)])) if (n) H.remove(n); if (H) for (const g of Object.values((await store.get(id + '/mem/atlas'))?.grounds || {})) if (g.img) H.remove(g.img); if (H) for (const v of Object.values((await store.get(id + '/mem/looks'))?.sheets || {})) if (v.img) H.remove(v.img); for (const c of ['chunks', 'scenes', 'mem']) for (const d of await store.list(`${id}/${c}`)) await store.del(`${id}/${c}/${d.id}`); await store.del(id); } catch (e) { trouble(e); } }
+  if (H) for (const s of await store.list(id + '/scenes')) for (const n of new Set([s.img, s.top?.img, s.other?.img, s.other?.top?.img, ...Object.values(s.versions || {}).map(v => v.img)])) if (n) H.remove(n); if (H) for (const g of Object.values((await store.get(id + '/mem/atlas'))?.grounds || {})) { if (g.img) H.remove(g.img); for (const v of Object.values(g.spots || {})) if (v?.img) H.remove(v.img); } if (H) for (const v of Object.values((await store.get(id + '/mem/looks'))?.sheets || {})) if (v.img) H.remove(v.img); for (const c of ['chunks', 'scenes', 'mem']) for (const d of await store.list(`${id}/${c}`)) await store.del(`${id}/${c}/${d.id}`); await store.del(id); } catch (e) { trouble(e); } }
 $('remove').onclick = async e => { if (e.target.textContent === 'Remove book') { e.target.textContent = 'Remove it and its pictures?'; return; } const id = B.book.id; $('sheet').close(); clearTimeout(posTimer); job?.ctl.abort(); choose(); B = null; books.delete(id); show('library'); await removeBook(id); };
 
 // ---- drawing from a page in another app
@@ -558,6 +566,7 @@ $('keep').onchange = e => { const b = P || newPageBook('Not named'); b.keep = e.
 $('forget').onclick = async e => { if (e.target.textContent === 'Forget this book') { e.target.textContent = 'Forget its pictures and notes?'; return; } const id = P.id; job?.ctl.abort(); books.delete(id); P = pageBooks()[0] || null; fillWhich(); loadPage(); await removeBook(id); };
 $('back2').onclick = () => { job?.ctl.abort(); show('library'); }; $('toPage').onclick = () => openPage();
 $('deep').textContent = PAGE_LINK; $('copyDeep').onclick = async e => { try { await navigator.clipboard.writeText($('deep').textContent); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Select the link and copy it'; } };
+$('setupAgain').onclick = async e => { const b = e.target; b.disabled = true; b.textContent = 'Checking…'; H.state = await H.engines(true).catch(() => null) || H.state; b.disabled = false; b.textContent = 'Check again'; setup(); if ($('setup').hidden) say('Ready to draw.', 'OK'); else say('Nothing is ready yet.', 'OK'); };
 $('add').onclick = () => $('file').click(); $('file').onchange = e => { const f = [...e.target.files]; e.target.value = ''; addFiles(f); };
 addEventListener('hashchange', () => { if (location.hash === '#page' && view !== 'page') { if (view === 'reader') leave(); openPage(); } });
 

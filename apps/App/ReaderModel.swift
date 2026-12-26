@@ -4,20 +4,29 @@ import WebKit
 
 @MainActor
 final class ReaderModel: NSObject, ObservableObject {
-    @Published var unreachable = false      // nothing to show at all: no Mac and no saved copy
+    enum Screen {
+        case reading, starting
+        case unreachable        // nothing to show at all: no Mac and no saved copy
+        case noAddress
+        #if os(macOS)
+        case trouble(HelperService.Trouble)
+        #endif
+    }
+    @Published private(set) var screen = Screen.reading
     let web: WKWebView, narrator = Narrator()
-    private let link: MacLink, handler: SchemeHandler
-    private var leftAt: Date?, watch: Task<Void, Never>?
+    private var link: MacLink
+    private let handler: SchemeHandler, relay = Relay()
+    private var leftAt: Date?, watch: Task<Void, Never>?, starting: Task<Void, Never>?
+    private var fixed = false       // a test's address stands, whatever the settings say
 
     override init() {
-        let host = Bundle.main.object(forInfoDictionaryKey: "HelperHost") as? String ?? ""
-        var base = URL(string: "https://" + host)!
+        var base = Address.current, fixed = false
         #if DEBUG
-        if let test = ProcessInfo.processInfo.environment["READER_TEST_URL"].flatMap(URL.init(string:)) { base = test }
-        else if NSClassFromString("XCTestCase") != nil { base = URL(string: "http://127.0.0.1:9")! }     // tests never reach the real library
+        if let test = ProcessInfo.processInfo.environment["READER_TEST_URL"].flatMap(URL.init(string:)) { base = test; fixed = true }
+        else if NSClassFromString("XCTestCase") != nil { base = Self.nowhere; fixed = true }     // tests never reach the real library
         #endif
-        let relay = Relay()
-        link = MacLink(base: base) { ok in Task { @MainActor in relay.model?.reach(ok) } }
+        self.fixed = fixed
+        link = Self.link(base, fixed ? nil : Address.copies(base), relay)
         handler = SchemeHandler(link: link)
         let c = WKWebViewConfiguration()
         c.setURLSchemeHandler(handler, forURLScheme: SchemeHandler.scheme)
@@ -30,7 +39,7 @@ final class ReaderModel: NSObject, ObservableObject {
         relay.model = self
         narrator.tell = { [weak self] in self?.run($0) }
         web.navigationDelegate = self; web.uiDelegate = self
-        handler.homeFailed = { [weak self] in self?.unreachable = true }
+        handler.homeFailed = { [weak self] in self?.screen = .unreachable }
         #if DEBUG
         web.isInspectable = true
         #endif
@@ -61,7 +70,39 @@ final class ReaderModel: NSObject, ObservableObject {
 
     private final class Relay: @unchecked Sendable { weak var model: ReaderModel? }
 
-    func load() { unreachable = false; web.load(URLRequest(url: SchemeHandler.home)) }
+    private static let nowhere = URL(string: "http://127.0.0.1:9")!
+    private static func link(_ base: URL?, _ copies: URL?, _ relay: Relay) -> MacLink {
+        MacLink(base: base ?? nowhere, cache: DiskCache(root: copies), near: copies != nil && Address.isHere(base?.host())) { ok in Task { @MainActor in relay.model?.reach(ok) } }
+    }
+
+    /// Reads from another Mac, or from the usual one when there is no address. Copies of the other library are kept apart.
+    func move(to url: URL?) {
+        Address.save(url)
+        guard !fixed else { return }
+        link = Self.link(Address.current, Address.copies(Address.current), relay); handler.link = link
+        load()
+    }
+
+    func load() {
+        starting?.cancel(); starting = nil
+        if !fixed {
+            guard let base = Address.current else { screen = .noAddress; return }
+            #if os(macOS)
+            if HelperService.included, Address.isHere(base.host()) {
+                screen = .starting
+                starting = Task {
+                    let t = await HelperService.start(base)
+                    guard !Task.isCancelled else { return }
+                    if let t { screen = .trouble(t) } else { show() }
+                }
+                return
+            }
+            #endif
+        }
+        show()
+    }
+    private func show() { screen = .reading; web.load(URLRequest(url: SchemeHandler.home)) }
+    private var unreachable: Bool { if case .unreachable = screen { true } else { false } }
 
     private func reach(_ ok: Bool) {
         run("window.readerApp?.reach(\(ok))")

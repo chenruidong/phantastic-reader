@@ -17,6 +17,7 @@ actor MacLink {
 
     private let base: URL
     private let cache: DiskCache
+    private let near: Bool                             // the library is on this very computer, so its pictures are not kept twice
     private let session: URLSession
     private let changed: @Sendable (Bool) -> Void      // told when the Mac goes out of reach or comes back
     private var positions: [String: Position]
@@ -26,8 +27,8 @@ actor MacLink {
     private var saving = false, savedAt = Date.distantPast
     private var sending: Task<Void, Never>?
 
-    init(base: URL, cache: DiskCache = DiskCache(), changed: @escaping @Sendable (Bool) -> Void = { _ in }) {
-        self.base = base; self.cache = cache; self.changed = changed
+    init(base: URL, cache: DiskCache = DiskCache(), near: Bool = false, changed: @escaping @Sendable (Bool) -> Void = { _ in }) {
+        self.base = base; self.cache = cache; self.near = near; self.changed = changed
         let c = URLSessionConfiguration.ephemeral
         c.urlCache = nil; c.httpCookieStorage = nil; c.waitsForConnectivity = false; c.httpMaximumConnectionsPerHost = 8
         session = URLSession(configuration: c)
@@ -94,7 +95,7 @@ actor MacLink {
         }
         if let d = cache.getPicture(name) { return Reply(status: 200, headers: ["Content-Type": "image/jpeg"], data: d) }
         guard let r = try? await send("GET", "/pics/" + name, nil, nil, nil, wait: 25) else { return .text(503, "The Mac can't be reached.") }
-        if r.status == 200 { cache.putPicture(name, r.data) }
+        if r.status == 200 && !near { cache.putPicture(name, r.data) }
         return r
     }
 
@@ -211,7 +212,7 @@ actor MacLink {
     // MARK: keeping every book on this device
 
     private func keepBooks(_ root: String, _ list: Data) {
-        guard !saving, Date().timeIntervalSince(savedAt) > 600 else { return }
+        guard !near, !saving, Date().timeIntervalSince(savedAt) > 600 else { return }
         saving = true
         let books = Self.rows(list).filter { $0.id.hasPrefix("b-") }.map(\.id)
         Task(priority: .utility) { if await fetchAll(root, books) { savedAt = Date() }; saving = false }
