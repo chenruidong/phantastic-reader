@@ -4,11 +4,11 @@ English | [简体中文](README.zh-CN.md)
 
 A book reader for people with aphantasia. It paints visual passages beside the text—from eye level and from above—and builds character pages and a map of places up to the page you are on.
 
-Your library stays on your Mac, reachable only from your own devices; drawing uses your own signed-in CLI (`claude`, `codex`, or `agy`). Early version, used on one person's devices so far.
+Your library stays on your Mac, reachable only from your own devices; drawing uses your own signed-in CLI (`claude`, `codex`, or `agy`).
 
 ## Examples
 
-All screenshots are from Chapter VIII ("The Deadly Poppy Field") of [*The Wonderful Wizard of Oz*](https://www.gutenberg.org/ebooks/55) (public-domain 1900 edition). Without losing your place, choose whether to picture the scene, remember a character, or get oriented:
+All screenshots are from Chapter VIII ("The Deadly Poppy Field") of [*The Wonderful Wizard of Oz*](https://www.gutenberg.org/ebooks/55). Without losing your place, choose whether to picture the scene, remember a character, or get oriented:
 
 ![Chapter VIII poppy-field passage beside a painting of Dorothy in silver shoes and her companions in scarlet poppies](examples/poppy-field.png)
 
@@ -88,7 +88,11 @@ apps/              Swift app for iPhone, iPad, and Mac (offline cache + read alo
 
 ## Credit
 
-Logo: Vivien Gu. Map of places and character pages come from [Mira](https://github.com/liuyuze2005/mira). Map data: Natural Earth, NASA, USGS Astrogeology, IAU Gazetteer of Planetary Nomenclature, and Wikidata (see [NOTICE](NOTICE)).
+Logo: Vivien Gu.
+
+Map of places and character pages come from [Mira](https://github.com/liuyuze2005/mira).
+
+Map data: Natural Earth, NASA, USGS Astrogeology, IAU Gazetteer of Planetary Nomenclature, and Wikidata (see [NOTICE](NOTICE)).
 
 ## License
 

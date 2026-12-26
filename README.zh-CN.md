@@ -4,25 +4,25 @@
 
 一款面向心盲症读者（无法在脑海中浮现画面）的本地电子书阅读器。它会在正文旁为视觉描写配图——支持平视与俯视两种视角——并随你的阅读进度生成截至当前页的人物页与地点地图。
 
-书库始终保存在你的 Mac 本机，仅你自己的设备可访问；绘图调用你已登录的命令行工具（`claude`、`codex` 或 `agy`）。目前为早期版本，仅在个人设备上使用过。
+书库始终保存在你的 Mac 本机，仅你自己的设备可访问；绘图调用你已登录的命令行工具（`claude`、`codex` 或 `agy`）。
 
 ## 示例
 
-以下均为 Mac 应用实机截图，节选自 1900 年公版[《绿野仙踪》](https://www.gutenberg.org/ebooks/55)（*The Wonderful Wizard of Oz*）第八章“致命的罂粟花田”。不必离开当前段落，即可按需查看场景画面、人物信息或空间位置：
+以下均为 Mac 应用实机截图，节选自[《绿野仙踪》](https://www.gutenberg.org/ebooks/55)（*The Wonderful Wizard of Oz*）第八章“致命的罂粟花田”。不必离开当前段落，即可按需查看场景画面、人物信息或空间位置：
 
-![第八章罂粟花田段落旁的平视插图，多萝西穿着原著中的银鞋与同伴置身大片绯红罂粟中](examples/poppy-field.png)
+![第八章罂粟花田段落旁的平视插图，多萝西穿着原著中的银鞋与同伴置身大片绯红罂粟中](examples/zh/poppy-field.png)
 
 *为这一段配图：正文旁呈现大片绯红罂粟，忠于鲍姆原著（银鞋，而非电影版的红宝石鞋）。*
 
-![同一段落切换为俯视视角后的插图](examples/poppy-field-above.png)
+![同一段落切换为俯视视角后的插图](examples/zh/poppy-field-above.png)
 
 *切换俯视（From above）：点击图片角落开关即可查看同一场景的俯视图。*
 
-![第八章阅读界面上打开的铁皮人人物页，仅包含第五至第八章的原著引文与画家补全细节](examples/tin-woodman.png)
+![第八章阅读界面上打开的铁皮人人物页，仅包含第五至第八章的原著引文与画家补全细节](examples/zh/tin-woodman.png)
 
 *查看这个人物：铁皮人（Tin Woodman）仅基于第五至第八章已出场内容生成，区分原著原句与画家自行补全的细节。*
 
-![第八章阅读界面上打开的奥兹国地点地图，展示河流、罂粟花田与通往翡翠城的道路](examples/places-map.png)
+![第八章阅读界面上打开的奥兹国地点地图，展示河流、罂粟花田与通往翡翠城的道路](examples/zh/places-map.png)
 
 *查看我们身在何处：展示河流、罂粟花田与通往翡翠城的道路——实线表示原著写明了方位，虚线表示原著相连但未写明方向。*
 
@@ -88,7 +88,11 @@ apps/              iPhone、iPad 与 Mac 统一 Swift 应用（离线缓存与�
 
 ## 致谢
 
-Logo 设计：Vivien Gu。地点地图与人物页灵感来自 [Mira](https://github.com/liuyuze2005/mira)。地图与地名数据来自 Natural Earth、NASA、USGS Astrogeology、IAU 行星地名表与 Wikidata（详见 [NOTICE](NOTICE)）。
+Logo 设计：Vivien Gu。
+
+地点地图与人物页灵感来自 [Mira](https://github.com/liuyuze2005/mira)。
+
+地图与地名数据来自 Natural Earth、NASA、USGS Astrogeology、IAU 行星地名表与 Wikidata（详见 [NOTICE](NOTICE)）。
 
 ## 许可协议
 
