@@ -46,6 +46,23 @@ figure p{margin:6px 0;font-size:14px;color:var(--dim);text-indent:0!important}fi
   #words>.pics>figure:not(.full) .labelled{max-width:min(100%,calc((100dvh - 150px - env(safe-area-inset-top))*var(--shape,1.5)))!important;margin-inline:auto}
   #words :is(h2,hr)+.pics+p{text-indent:0}
 }
+/* large screens (Mac and iPad, never iPhone): previous/next chapter buttons in the empty space to the right, clear of pictures too */
+#chNav{display:none}
+@media(min-width:740px) and (min-height:540px){
+  #text{max-width:calc(38em + 108px);padding-inline:76px}
+  #chNav{position:fixed;z-index:4;top:calc(50% + 28px);translate:0 -50%;right:max(calc(14px + env(safe-area-inset-right)),calc(50% - 732px));display:flex;flex-direction:column;width:48px;border:1px solid var(--line);border-radius:14px;background:var(--bg);overflow:hidden;opacity:.8;transition:opacity .2s}
+  #chNav:hover,#chNav:focus-within{opacity:1}
+  #chNav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;min-height:48px;padding:6px 2px;border:0;border-radius:0;background:transparent;color:var(--dim);font:600 10.5px/1 var(--ui);letter-spacing:.01em}
+  #chNav button+button{border-top:1px solid var(--line)}
+  #chNav button:not(:disabled):active{background:var(--soft);color:var(--ink)}
+  @media(hover:hover){#chNav button:not(:disabled):hover{background:var(--soft);color:var(--ink)}}
+  #chNav button:disabled{opacity:.35;cursor:default}
+  #chNav button:focus-visible{outline-offset:-3px}
+}
+@media(min-width:1000px) and (orientation:landscape) and (min-height:540px){
+  #text{max-width:1480px;padding-inline:76px}
+}
+html.isfull #chNav{display:none}
 @media(min-width:1000px){.cols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:40px}}
 #words .start{margin-top:4.5em}#words hr.start{margin-top:4em}
 dialog{border:0;border-radius:16px;background:var(--bg);color:var(--ink);padding:24px;width:min(420px,calc(100vw - 32px));box-shadow:0 20px 60px #0006}dialog::backdrop{background:#0008}dialog select,dialog input[type=range]{width:100%}input[type=range]{accent-color:var(--act);min-height:44px}

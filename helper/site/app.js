@@ -141,7 +141,7 @@ async function addFile(file, stay) {
 
 // ---- the reader
 async function openBook(id, blocks) {
-  const book = books.get(id); show('reader'); if (H) localStorage.setItem('open', id); $('words').replaceChildren(make('p', '', 'Opening…'));
+  const book = books.get(id); show('reader'); $('chNav').hidden = true; if (H) localStorage.setItem('open', id); $('words').replaceChildren(make('p', '', 'Opening…'));
   try {
     const [chunks, scenes, memo, atlas] = await Promise.all([blocks ? null : store.list(id + '/chunks'), store.list(id + '/scenes'), store.get(id + '/mem/looks'), H ? store.get(id + '/mem/atlas').catch(() => null) : null]);
     blocks ||= chunks.sort((a, b) => a.id < b.id ? -1 : 1).flatMap(c => c.b);
@@ -404,7 +404,18 @@ async function work() {
 let lost = 0; const waits = p => p.text + (p.until && !p.signin ? ` Drawing goes on by itself ${new Date(p.until).toDateString() === new Date().toDateString() ? 'at' : new Date(p.until).toLocaleDateString([], { weekday: 'long' }) + ' at'} ${new Date(p.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : '');
 const progress = w => w?.stopped && !w.off && w.mode !== 'tap' ? `${w.drawn} of ${w.found} pictures drawn. All drawing is stopped.` : w?.paused && !w.off ? `${w.drawn} of ${w.found} pictures drawn. ${waits(w.paused)}` : w?.off ? 'Pictures are turned off for this book.' : !w || !w.parts ? '' : (w.placesOnly ? 'Only places without people are drawn for this book. ' : '') + ( w.old ? `${w.drawn - w.old} of ${w.drawn} pictures repainted.` : w.drawn >= w.found && w.scanned >= w.parts ? `All ${w.drawn} pictures are drawn.` : `${w.drawn} drawn${w.scanned < w.parts ? `, book ${Math.round(w.scanned / w.parts * 100)}% scanned` : ` of ${w.found}`}.`);
 let tickTimer, posTimer; const later = () => { clearTimeout(tickTimer); tickTimer = setTimeout(tick, 900); };
-function settled() { if (!B) return; const c = chapterOf(B.at); if (+$('chapter').value !== c) $('chapter').value = c; later(); clearTimeout(posTimer); posTimer = setTimeout(() => { if (B && B.book.pos !== B.at) { B.book.pos = B.at; saveBook(B.book); } }, 2500); }
+function syncChapters(c) {
+  const ch = B?.book?.chapters || [], nav = $('chNav'); nav.hidden = ch.length < 2; if (nav.hidden) return;
+  const prev = $('prevCh'), next = $('nextCh'), a = ch[c - 1], z = ch[c + 1];
+  prev.disabled = !a; next.disabled = !z;
+  prev.title = a ? `Previous chapter: ${a.title}` : 'First chapter'; next.title = z ? `Next chapter: ${z.title}` : 'Last chapter';
+  prev.setAttribute('aria-label', prev.title); next.setAttribute('aria-label', next.title);
+}
+function stepChapter(d) {
+  if (!B) return; const c = chapterOf(B.at) + d, ch = B.book.chapters; if (c < 0 || c >= ch.length) return;
+  const sel = $('chapter'); sel.value = c; sel.dispatchEvent(new Event('change'));
+}
+function settled() { if (!B) return; const c = chapterOf(B.at); if (+$('chapter').value !== c) $('chapter').value = c; syncChapters(c); later(); clearTimeout(posTimer); posTimer = setTimeout(() => { if (B && B.book.pos !== B.at) { B.book.pos = B.at; saveBook(B.book); } }, 2500); }
 // Turning the device lays the text out again; the paragraph being read stays where it was.
 let width = innerWidth, turn = 0;
 addEventListener('resize', () => {
@@ -491,6 +502,7 @@ $('words').addEventListener('click', ev => {     // tap any paragraph to ask for
 });
 const leave = () => { noWho(); getSelection().removeAllRanges(); clearTimeout(workTimer); told = ''; if (B) { clearTimeout(posTimer); B.book.pos = B.at; saveBook(B.book); } job?.ctl.abort(); choose(); B = null; show('library'); };
 $('back').onclick = leave; $('chapter').onchange = e => goTo(B.book.chapters[+e.target.value].at);
+$('prevCh').onclick = () => stepChapter(-1); $('nextCh').onclick = () => stepChapter(1);
 $('style').append(...Object.entries(Art.STYLES).map(([k, s]) => { const o = make('option', '', s.name); o.value = k; return o; }));
 function options() { if (!B) return; if (H && B.work) $('when').value = B.work.mode; $('shTitle').textContent = B.book.title; $('shWhy').textContent = B.book.guide?.why || ''; $('style').value = B.book.style || 'watercolor'; $('pic').value = B.book.pic || 'paint'; $('style').disabled = ['clear', 'mix'].includes(B.book.pic); if (!H) $('when').value = settings.auto ? 'auto' : 'tap'; if (H) { drawingNote(); } $('castBox').hidden = !H; $('size').value = settings.size; $('remove').textContent = 'Remove book'; if (H) fillBy(); $('sheet').showModal(); }
 $('opts').onclick = options;
