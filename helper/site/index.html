@@ -20,7 +20,7 @@
       <ul id="tools"></ul>
       <p class="small">Paste each line into the Terminal app and follow what it says. Parts of your books are sent to the tool you choose, so that it can find and draw the scenes.</p>
       <div class="row"><button id="setupAgain" type="button">Check again</button></div></div>
-    <h2 id="shelfTitle" hidden>Your books</h2><div id="desk" class="row" hidden><span id="deskLine"></span><button id="toDesk" aria-haspopup="dialog">Drawings</button></div><p id="away" class="small" hidden>The Mac can't be reached right now. You can go on reading the books kept on this device.</p><ul id="shelf"></ul>
+    <h2 id="shelfTitle" hidden>Your books</h2><div id="desk" class="row" hidden><span id="deskLine"></span><span class="row desk-acts"><button id="toSeries" type="button" aria-haspopup="dialog" hidden>Series</button><button id="toDesk" aria-haspopup="dialog">Drawings</button></span></div><p id="away" class="small" hidden>The Mac can't be reached right now. You can go on reading the books kept on this device.</p><ul id="shelf"></ul>
     <p id="keeps" class="small">Books you open are saved privately with this page, so they and your place in them are there on your iPhone, iPad and Mac. Finding and drawing scenes sends that part of the book to Claude and uses your Claude plan.</p></section>
   <input type="file" id="file" multiple accept=".epub,.pdf,.txt,.md,.html,.htm,.xhtml,application/epub+zip,application/pdf,text/plain,text/html" hidden>
 </main>
@@ -28,7 +28,7 @@
 <main id="reader" hidden>
   <nav class="bar"><button id="back" aria-label="Back to your books">Books</button>
     <select id="chapter" aria-label="Chapter"></select>
-    <span class="tools"><button id="pics" aria-haspopup="dialog" aria-label="Pictures in this book"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3.5 5.5h17v13h-17zM4 16l5-5 4 4 2.5-2.5L20 17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="15.5" cy="9.2" r="1.4" fill="currentColor"/></svg></button><button id="opts" aria-haspopup="dialog">Options</button></span></nav>
+    <span class="tools"><button id="ask" type="button" aria-label="Ask about the book so far" title="Reading assistant" hidden><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-4.5 3.5v-3.5H6.5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8.5 9.5h7M8.5 12.5h4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button><button id="pics" aria-haspopup="dialog" aria-label="Pictures in this book"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3.5 5.5h17v13h-17zM4 16l5-5 4 4 2.5-2.5L20 17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="15.5" cy="9.2" r="1.4" fill="currentColor"/></svg></button><button id="opts" aria-haspopup="dialog">Options</button></span></nav>
   <div id="spread"><div id="text"><article id="words"></article></div>
     <aside id="pane" aria-label="Picture for this passage"></aside></div>
   <nav id="chNav" aria-label="Chapters" hidden>
@@ -63,7 +63,7 @@
 
 <dialog id="sheet" aria-label="Options"><form method="dialog">
   <h2 id="shTitle"></h2><p id="shWhy" class="small"></p>
-  <div class="row"><button id="shPics" type="button">Pictures</button><button id="shDesk" type="button" hidden>Drawings</button></div>
+  <div class="row"><button id="shChat" type="button" hidden>Reading assistant</button><button id="shSeries" type="button" hidden>Book series</button><button id="shPics" type="button">Pictures</button><button id="shDesk" type="button" hidden>Drawings</button></div>
   <label for="pic">Kind of picture</label><select id="pic"><option value="mix">Calm painting with a few numbers, for long descriptions</option><option value="clear">Clear drawing, for long descriptions</option><option value="paint">Painted scene</option></select>
   <label for="style">Picture style</label><select id="style"></select>
   <div id="byBox" hidden><label for="by">Painted by</label><select id="by"></select></div>
@@ -84,10 +84,33 @@
 <dialog id="drawings" class="big" aria-labelledby="deskTitle"><header><h2 id="deskTitle">Drawings</h2><form method="dialog"><button>Close</button></form></header>
   <div class="row"><p id="deskNow" role="status"></p><button id="deskGo" type="button" hidden></button></div><div id="tasks"></div></dialog>
 
+<dialog id="seriesDialog" class="big" aria-labelledby="seriesTitle"><header><h2 id="seriesTitle">Book series</h2><form method="dialog"><button>Close</button></form></header>
+  <p class="small">Books in a series are linked in reading order. When you ask the reading assistant about a book, it expands context to earlier books in that series—and hides later books to prevent spoilers.</p>
+  <div class="row"><button id="seriesNew" type="button" class="main">New series</button><button id="seriesDetect" type="button">Auto-detect series</button></div>
+  <label id="seriesResetBox" class="check small" hidden><input type="checkbox" id="seriesReset"> Also re-check books I previously removed from a series</label>
+  <p id="seriesMsg" class="notice" role="status" hidden></p>
+  <div id="seriesBody"></div></dialog>
+
+<div id="chatBackdrop" hidden></div>
+<aside id="chatPanel" aria-label="Spoiler-free reading assistant" hidden>
+  <header class="chat-head">
+    <div class="chat-title-wrap"><h2>Reading assistant</h2><p id="chatScope" class="chat-scope"></p></div>
+    <div class="chat-head-acts"><button id="chatClear" type="button" hidden>Clear</button><button id="chatClose" type="button" aria-label="Close assistant">×</button></div>
+  </header>
+  <div id="chatSeriesBar" class="chat-series-bar" hidden></div>
+  <div id="chatReturn" class="chat-return" hidden></div>
+  <div id="chatLog" class="chat-log" role="log" aria-live="polite"></div>
+  <form id="chatForm" class="chat-form">
+    <textarea id="chatInput" rows="1" placeholder="Ask about anything you've read so far…" aria-label="Ask a spoiler-free question"></textarea>
+    <button id="chatSend" type="submit" class="main">Ask</button>
+  </form>
+</aside>
+
+<div id="jumpBack" role="region" aria-label="Return to reading position" hidden></div>
 <div id="whois" hidden></div>
-<div id="beside" hidden><button id="pickGo" class="main">Draw selected</button></div>
+<div id="beside" hidden><button id="pickGo" class="main">Draw selected</button><button id="askSel" type="button" hidden>Ask about this</button></div>
 <div id="choose" role="region" aria-label="Paragraphs to draw" hidden><span role="status"></span><div><button id="chooseGo" class="main">Draw one picture</button><button id="chooseNo">Cancel</button></div></div>
 
 <div id="status" role="status" hidden><span></span><button></button></div>
-<script src="art.js"></script><script src="books.js"></script><script src="private.js"></script><script src="plan.js"></script><script src="clear.js"></script><script src="ai.js"></script><script src="story.js"></script><script src="companion.js"></script><script src="panels.js"></script><script src="app.js"></script>
+<script src="art.js"></script><script src="books.js"></script><script src="private.js"></script><script src="plan.js"></script><script src="clear.js"></script><script src="ai.js"></script><script src="story.js"></script><script src="companion.js"></script><script src="panels.js"></script><script src="series.js"></script><script src="chat.js"></script><script src="app.js"></script>
 </body></html>

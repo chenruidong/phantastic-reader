@@ -56,6 +56,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({'data': json.load(open(f + '.json')) if os.path.exists(f + '.json') else None})
         if p == '/api/work':
             return self.json({})
+        if p == '/api/series':
+            return self.json({'version': 1, 'groups': [], 'unlinked': [], 'books': [], 'needsAiDetect': False})
+        if p == '/api/series/detect' or p == '/api/chat':
+            return self.reply(503, 'text/plain', b'Not available in mock helper')
         if p.startswith('/api/work/'):
             return self.json({} if m == 'POST' else {'now': int(time.time() * 1000), 'scenes': [], 'gone': [], 'painting': {}, 'mem': {}, 'parts': 0, 'drawn': 0, 'found': 0, 'scanned': 0})
         if p.startswith('/pics/') and re.fullmatch(r'/pics/[\w-]{36}\.jpg', p):

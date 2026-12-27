@@ -17,6 +17,8 @@ import { fileURLToPath } from 'node:url';
 import { start, rules, ownRules, parse } from './work.mjs';
 import { atlas } from './worlds.mjs';
 import { follow } from './packaged.mjs';
+import { createSeries } from './series.mjs';
+import { createChat } from './chat.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), SITE = path.join(HERE, 'site'), DATA = process.env.DATA || path.join(HERE, 'data');
 // The settings file stands in for what the environment leaves out. One that can't be read stops the helper, so a slip in it is noticed.
@@ -127,10 +129,11 @@ const slot = who => new Promise(r => { waiting.push([who, r]); next(); });
 function next() { for (let i = 0; i < waiting.length; i++) { const [who, r] = waiting[i]; if (busy[who] < (who === 'claude' || who === 'urgent' ? 2 : 3)) { waiting.splice(i--, 1); busy[who]++; r(); } } }
 function begin(work, who, lane = who) {
   if (jobs.size > 60) throw bad(429, 'busy'); const id = randomUUID(), ctl = new AbortController(), j = { state: 'running', ctl, at: Date.now() }; jobs.set(id, j);
+  const step = s => { j.step = String(s || ''); };
   (async () => {
     await slot(lane); const dir = path.join(DATA, 'tmp', id), t = Date.now();
-    try { if (ctl.signal.aborted) throw { code: 'cancelled' }; await fs.mkdir(dir, { mode: 0o700 }); const v = await work(dir, ctl.signal); Object.assign(j, { state: 'done', value: { ...v, secs: Math.round((Date.now() - t) / 1000) } }); }
-    catch (e) { console.error(new Date().toISOString(), who, e?.code || e?.message); Object.assign(j, { state: 'failed', error: { who, code: e?.code && typeof e.code === 'string' ? e.code : 'upstream_error', reason: e?.reason, minutes: e?.minutes, message: e?.detail || '' } }); }
+    try { if (ctl.signal.aborted) throw { code: 'cancelled' }; await fs.mkdir(dir, { mode: 0o700 }); const v = await work(dir, ctl.signal, step); Object.assign(j, { state: 'done', value: { ...v, secs: Math.round((Date.now() - t) / 1000) } }); }
+    catch (e) { console.error(new Date().toISOString(), who, e?.code || e?.message); Object.assign(j, { state: 'failed', error: { who: e?.who || who, code: e?.code && typeof e.code === 'string' ? e.code : 'upstream_error', reason: e?.reason, minutes: e?.minutes, message: e?.detail || e?.message || '' } }); }
     finally { busy[lane]--; next(); await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); setTimeout(() => jobs.delete(id), 30 * 60000).unref(); j.over?.(); }   // page images and prompts never outlive the job
   })();
   return { id };
@@ -231,6 +234,28 @@ async function budget(who) {
 }
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const worlds = atlas({ here: HERE, data: DATA, log });      // real maps; they are kept with the pictures, so the apps keep a copy too
+// Interactive reader call for chat & series detection: runs directly inside the job's own urgent slot and temp dir,
+// preferring the requested or fastest ready CLI and falling back to another ready CLI if one fails.
+async function readInteractive(prompt, { dir, signal, reader } = {}) {
+  const e = await engines();
+  const order = [...new Set([reader, 'claude', 'codex', 'agy'].filter(k => k && readers[k] && e[k] === 'ready'))];
+  if (!order.length) throw { code: 'session_expired', detail: 'No signed-in AI tool is ready on the Mac.' };
+  let lastErr = null;
+  for (const who of order) {
+    try { return await readers[who](prompt, { images: [], dir, signal }); }
+    catch (err) {
+      if (err?.code === 'cancelled') throw err;
+      lastErr = { ...err, who };
+      log('interactive reader', who, 'failed:', err?.code || err?.message || '');
+    }
+  }
+  throw lastErr || { code: 'upstream_error' };
+}
+const series = createSeries({ store, read: readInteractive, log });
+const chat = createChat({ store, series, read: readInteractive, log });
+store.watch(async (k, data) => {
+  if (data === null && /^data\/users\/me\/b-[\w-]+$/.test(k)) await series.pruneDeleted().catch(() => {});
+});
 const work = await start({ site: SITE, own: DATA, worlds, veil, store, log, budget, read: async (prompt, { signal, ...o } = {}) => (await linked(await ask({ prompt, ...o }), signal)).text, drop: img => PIC.test(img || '') && fs.rm(path.join(DATA, 'pics', img), { force: true }), make: async (engine, prompt, { signal, ...o }) => linked(await paint({ engine, prompt, ...o }), signal) });
 let awake = null; setInterval(async () => { const on = await work.busy(); if (on && !awake && process.platform === 'darwin') { awake = spawn('caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }); awake.on('error', () => {}); awake.on('exit', () => awake = null); } else if (!on && awake) awake.kill(); }, 20000).unref();
 
@@ -253,6 +278,15 @@ http.createServer(async (q, r) => {
     if (p === '/api/db') { const v = m === 'PUT' ? await body(q) : null, out = await db(m, u.searchParams, v); if (m !== 'GET') for (const f of watchers) await f(key(u.searchParams.get('path')), v); return json(out); }
     if (p === '/api/ask' && m === 'POST') return json(await ask(await body(q)));
     if (p === '/api/paint' && m === 'POST') return json(await paint(await body(q)));
+    if (p === '/api/series' && m === 'GET') return json(await series.get());
+    if (p === '/api/series' && m === 'PUT') return json(await series.save(await body(q)));
+    if (p === '/api/series/detect' && m === 'POST') { const b = (await body(q)) || {}; return json(begin((dir, signal, step) => series.detect({ dir, signal, onStep: step, clearUnlinked: b.clearUnlinked === true, reader: b.reader }), 'series', 'urgent')); }
+    if (p === '/api/chat' && m === 'POST') {
+      const b = (await body(q)) || {};
+      if (!/^b-[\w-]{1,60}$/.test(b.bookId || '')) throw bad(400, 'book');
+      if (typeof b.question !== 'string' || !b.question.trim() || b.question.length > 4000) throw bad(400, 'question');
+      return json(begin((dir, signal, step) => chat.answer({ bookId: b.bookId, at: Number.isInteger(b.at) ? b.at : null, question: b.question, history: Array.isArray(b.history) ? b.history : [], includePrevious: b.includePrevious !== false, reader: typeof b.reader === 'string' ? b.reader : '', dir, signal, onStep: step }), 'chat', 'urgent'));
+    }
     if (p === '/api/work') return json(m === 'POST' ? await work.control(await body(q)) : await work.all());
     if (p === '/api/work/tasks') return json(await work.tasks());
     if (p.startsWith('/api/work/')) { const [id, act] = p.slice(10).split('/'); if (!/^b-[\w-]{1,60}$/.test(id)) throw bad(400, 'book'); if (m === 'GET') return json(await work.state(id, +u.searchParams.get('since') || 0)); if (m === 'POST') { const v = await body(q); return json(act === 'draw' ? await work.draw(id, v) : act === 'one' ? await work.one(id, v) : act === 'portrait' ? await work.portrait(id, v) : await work.set(id, v)); } }

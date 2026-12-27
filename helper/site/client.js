@@ -6,12 +6,13 @@ async function call(path, method = 'GET', body) {
   const r = await fetch(path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
   if (!r.ok) throw { code: r.status === 403 ? 'not_granted' : 'unavailable', message: await r.text() }; return r.json();
 }
-async function job(path, body, signal) {
-  if (signal?.aborted) throw { code: 'cancelled' }; const { id } = await call(path, 'POST', body); let lost = 0, stopped = false;
+async function job(path, body, signal, o = {}) {
+  if (signal?.aborted) throw { code: 'cancelled' }; const { id } = await call(path, 'POST', body); let lost = 0, stopped = false, lastStep = '';
   signal?.addEventListener('abort', () => { stopped = true; call('/api/jobs/' + id, 'DELETE').catch(() => {}); });
   for (;;) {
-    await wait(1500); if (stopped) throw { code: 'cancelled' }; let j;
+    await wait(o.interval || 1500); if (stopped) throw { code: 'cancelled' }; let j;
     try { j = await call('/api/jobs/' + id); lost = 0; } catch (e) { if (++lost > 60) throw e; continue; }   // asleep or off the network: keep asking
+    if (j.step && j.step !== lastStep) { lastStep = j.step; o.onStep?.(j.step); }
     if (j.state === 'done') return j.value; if (j.state === 'failed') throw j.error;
   }
 }
@@ -34,6 +35,10 @@ window.helper = {
   reader: '', names: { codex: 'Codex', agy: 'Antigravity', claude: 'Claude (vector drawing)' },
   engines: fresh => call('/api/engines' + (fresh ? '?fresh=1' : '')),
   paint: (engine, prompt, o = {}) => job('/api/paint', { engine, prompt, shape: o.shape, places: o.places === true, refs: o.ref ? [{ img: o.ref, name: 'the last version of this picture' }] : [] }, o.signal),
+  chat: (body, o = {}) => job('/api/chat', body, o.signal, { interval: 700, onStep: o.onStep }),
+  series: () => call('/api/series'),
+  saveSeries: body => call('/api/series', 'PUT', body),
+  detectSeries: (body = {}, o = {}) => job('/api/series/detect', body, o.signal, { interval: 700, onStep: o.onStep }),
   remove: img => call('/pics/' + img, 'DELETE').catch(() => {})
 };
 }

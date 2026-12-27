@@ -103,7 +103,7 @@ window.readerApp = (() => {
     size(n) { const s = $('size'); s.value = +(root.style.getPropertyValue('--size').replace('px', '') || s.value) + n; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); },
     art, passage(q) { passages(); return starts.get(q) ?? q; },      // for reading aloud: the picture itself, and where its passage begins
     reach(ok) { note.hidden = ok; },
-    refresh() { if (full || this.voice?.on || seen('page') || document.querySelector('dialog[open]')) return; location.reload(); },
+    refresh() { if (full || this.voice?.on || seen('page') || document.querySelector('dialog[open]') || document.body.classList.contains('chat-open')) return; location.reload(); },
     async receive({ id, name, picture }) {
       await ready(); const b = await (await fetch('/app-inbox/' + id)).blob(), f = new File([b], name, { type: b.type }); this.books();
       if (picture) { location.hash = '#page'; for (let i = 0; i < 50 && !seen('page'); i++) await new Promise(r => setTimeout(r, 60)); await new Promise(r => setTimeout(r, 400)); hand($('shot'), [f]); } else hand($('file'), [f]);

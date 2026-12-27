@@ -73,9 +73,11 @@ function shelf() {
   document.body.classList.toggle('busy', list.length > 0); $('shelfTitle').hidden = !list.length; ul.replaceChildren();
   for (const b of list) {
     const li = make('li'), btn = make('button', 'book'), cover = make('div', 'cover', b.title || 'Untitled'), info = make('div'), pos = b.kind === 'screen' ? 'Drawn from pages' : b.pos ? `${Math.max(1, Math.round(b.pos / b.total * 100))}% read` : 'Not started';
-    info.append(make('b', '', b.title || 'Untitled'), make('span', '', [b.author, pos].filter(Boolean).join(', '))); const bar = make('i', 'meter'), line = make('span', 'state'); bar.append(make('i')); bar.hidden = true; info.append(bar, line);
+    info.append(make('b', '', b.title || 'Untitled'), make('span', '', [b.author, pos].filter(Boolean).join(', ')));
+    const serBadge = make('span', 'ser-badge'); serBadge.hidden = true; info.append(serBadge);
+    const bar = make('i', 'meter'), line = make('span', 'state'); bar.append(make('i')); bar.hidden = true; info.append(bar, line);
     btn.append(cover, info); btn.onclick = () => b.kind === 'screen' ? openPage(b.id) : openBook(b.id); li.append(btn);
-    if (b.kind === 'file') { const more = make('button', 'dots', '⋯'), menu = make('div', 'row menu'); more.setAttribute('aria-label', `More for ${b.title || 'this book'}`); more.onclick = () => { menuFor = menuFor === b.id ? '' : b.id; fillShelf(); }; li.append(more, menu); rows.set(b.id, { b, bar, line, menu, more }); }
+    if (b.kind === 'file') { const more = make('button', 'dots', '⋯'), menu = make('div', 'row menu'); more.setAttribute('aria-label', `More for ${b.title || 'this book'}`); more.onclick = () => { menuFor = menuFor === b.id ? '' : b.id; fillShelf(); }; li.append(more, menu); rows.set(b.id, { b, bar, line, serBadge, menu, more }); }
     ul.append(li);
     if (b.cover) store.get(`${b.id}/scenes/${b.cover}`).then(s => s && has(s) && picture(s, b.style, 480)).then(p => { if (p) { cover.className = 'cover pic'; const i = toImg(p); i.alt = ''; cover.replaceChildren(i); } }).catch(() => {});
   }
@@ -89,12 +91,21 @@ function stateOf(w) {
 }
 function fillShelf() {
   $('away').hidden = !H?.away || !rows.size;
-  if (H) { const l = Object.values(H.work || {}), n = l.reduce((n, w) => n + w.busy, 0); $('desk').hidden = !rows.size || !l.length; $('deskLine').textContent = H.away ? '' : l.some(w => w.stopped) ? 'All drawing is stopped.' : n ? `${n} ${n === 1 ? 'picture is' : 'pictures are'} being drawn.` : 'Nothing is being drawn right now.'; }
-  for (const [id, { b, bar, line, menu, more }] of rows) {
+  if (H) {
+    const l = Object.values(H.work || {}), n = l.reduce((n, w) => n + w.busy, 0), canSeries = series.hasMultipleBooks();
+    $('toSeries').hidden = !canSeries; $('toDesk').hidden = !l.length;
+    $('desk').hidden = !rows.size || (!l.length && !canSeries);
+    $('deskLine').textContent = H.away || !l.length ? '' : l.some(w => w.stopped) ? 'All drawing is stopped.' : n ? `${n} ${n === 1 ? 'picture is' : 'pictures are'} being drawn.` : 'Nothing is being drawn right now.';
+  }
+  for (const [id, { b, bar, line, serBadge, menu, more }] of rows) {
+    const si = H ? series.infoFor(id) : null;
+    if (si?.series) { serBadge.hidden = false; serBadge.textContent = `${si.series.name} · Book ${si.index + 1} of ${si.total}`; }
+    else { serBadge.hidden = true; serBadge.textContent = ''; }
     const w = H?.work?.[id], open = menuFor === id; if (w) { const away = H.away, all = w.old ? w.drawn : w.found; bar.hidden = !all || w.off; bar.firstChild.style.width = all ? `${(w.old ? w.drawn - w.old : w.drawn) / all * 100}%` : 0; line.textContent = away ? `${w.drawn} ${w.drawn === 1 ? 'picture' : 'pictures'}.` : stateOf(w); if (!b.cover && w.cover) { b.cover = w.cover; if (!menuFor) return shelf(); } }
     more.setAttribute('aria-expanded', open); menu.hidden = !open; if (!open) { menu.replaceChildren(); continue; } if (menu.childElementCount) continue;
     const add = (t, act, k = '') => { const x = make('button', k, t); x.type = 'button'; x.onclick = () => act(x); menu.append(x); }, tell = v => { menuFor = ''; fillShelf(); H.call('/api/work/' + id, 'POST', v).then(look, () => say('The Mac can\'t be reached, so nothing was changed.', 'OK')); };
     if (w?.drawn) add('Pictures', async () => { menuFor = ''; await openBook(id); beside_('pics'); });
+    if (H && series.hasMultipleBooks()) add('Book series', () => { menuFor = ''; fillShelf(); series.open(id); });
     if (w && !w.off) { if (w.mode !== 'tap' && w.place > 1) add('Draw this one next', () => tell({ next: true })); add(w.mode === 'tap' ? 'Draw this book' : 'Stop drawing this book', () => { if (w.mode === 'tap') delete b.hold; tell({ mode: w.mode === 'tap' ? 'ahead' : 'tap', ...(w.mode === 'tap' ? { resume: true } : { stop: true }) }); }); if (w.paused && !w.paused.soft && !H.away) add('Try now', () => tell({ resume: true })); }
     add('Remove book', x => { if (x.textContent === 'Remove book') { x.textContent = 'Remove it and its pictures?'; return; } menuFor = ''; books.delete(id); shelf(); removeBook(id); }, 'warn');
   }
@@ -123,7 +134,7 @@ async function watch() { clearTimeout(watchTimer); if (!H || view !== 'library')
 async function addFiles(files) {                  // one opens; several join the list
   const l = [...files], missed = []; if (l.length < 2) return addFile(l[0]);
   for (const f of l) { const t = await addFile(f, true); if (t) missed.push(`${f.name}: ${t}`); }
-  shelf(); watch(); $('notice').hidden = !missed.length; $('notice').textContent = missed.join(' ');
+  shelf(); watch(); if (H) series.load(); $('notice').hidden = !missed.length; $('notice').textContent = missed.join(' ');
 }
 async function addFile(file, stay) {
   if (!file) return; const note = (t) => { $('notice').hidden = !t; $('notice').textContent = t || ''; };
@@ -132,29 +143,31 @@ async function addFile(file, stay) {
     const got = await Books.open(file, p => note(`Opening ${file.name}: ${Math.round(p * 100)}%`)), id = 'b-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const enc = new TextEncoder(), chunks = []; let cur = [], size = 0;
     for (const b of got.blocks) { const n = enc.encode(JSON.stringify(b)).length + 1; if (size + n > 180000) { chunks.push(cur); cur = []; size = 0; } cur.push(b); size += n; } chunks.push(cur);
-    const book = { id, kind: 'file', title: got.title, author: got.author, chapters: got.chapters, total: got.blocks.length, chunks: chunks.length, pos: 0, style: null, guide: null, pic: settings.pic, opened: Date.now() };
+    const book = { id, kind: 'file', title: got.title, author: got.author, ...(got.seriesName ? { seriesName: got.seriesName } : {}), ...(got.seriesIndex != null ? { seriesIndex: got.seriesIndex } : {}), chapters: got.chapters, total: got.blocks.length, chunks: chunks.length, pos: 0, style: null, guide: null, pic: settings.pic, opened: Date.now() };
     for (let i = 0; i < chunks.length; i++) { note(`Saving ${got.title}: ${Math.round((i + 1) / chunks.length * 100)}%`); await store.put(`${id}/chunks/c${String(i).padStart(3, '0')}`, { b: chunks[i] }); }
-    await store.put(id, book); books.set(id, book); note(''); if (!stay) await openBook(id, got.blocks);
+    await store.put(id, book); books.set(id, book); note(''); if (!stay) { if (H) series.load(); await openBook(id, got.blocks); }
   } catch (e) { console.warn(e); $('add').disabled = false; const t = (e.friendly ? e.message : e?.code === 'quota_exceeded' ? 'Storage is full. Remove a book to make room.' : 'This file could not be opened. If it opens in another reader, please tell Claude which kind of file it is.'); note(t); return t; }
   $('add').disabled = false;
 }
 
 // ---- the reader
-async function openBook(id, blocks) {
-  const book = books.get(id); show('reader'); $('chNav').hidden = true; if (H) localStorage.setItem('open', id); $('words').replaceChildren(make('p', '', 'Opening…'));
+async function openBook(id, blocks, opts = {}) {
+  const book = books.get(id), peek = opts.peek === true; show('reader'); $('chNav').hidden = true; if (H && !peek) localStorage.setItem('open', id); $('words').replaceChildren(make('p', '', 'Opening…'));
   try {
     const [chunks, scenes, memo, atlas] = await Promise.all([blocks ? null : store.list(id + '/chunks'), store.list(id + '/scenes'), store.get(id + '/mem/looks'), H ? store.get(id + '/mem/atlas').catch(() => null) : null]);
     blocks ||= chunks.sort((a, b) => a.id < b.id ? -1 : 1).flatMap(c => c.b);
     if (blocks.length < book.total) throw new Error('missing text');
-    B = { book, blocks, scenes: new Map(scenes.map(s => [s.id, s])), mem: { looks: [], designs: {}, done: [], ...memo }, parts: Plan.parts(book, blocks), at: book.pos || 0, atlas };
+    const startAt = Number.isInteger(opts.target) ? Math.max(0, Math.min(blocks.length - 1, opts.target)) : (book.pos || 0);
+    B = { book, blocks, scenes: new Map(scenes.map(s => [s.id, s])), mem: { looks: [], designs: {}, done: [], ...memo }, parts: Plan.parts(book, blocks), at: startAt, atlas, peek };
   } catch (e) { console.warn(e); $('words').replaceChildren(make('p', '', 'This book could not be loaded. Check the connection, go back and open it again.')); return; }
   if (!H && !book.pic) { book.pic = settings.pic; if (book.pic === 'clear') { B.mem.done = []; saveMem(); for (const s of [...B.scenes.values()]) if (!has(s) && !s.skip) { B.scenes.delete(s.id); store.del(`${id}/scenes/${s.id}`).catch(trouble); } } }   // read again for long descriptions
-  paused = false; book.opened = Date.now(); saveBook(book);
+  paused = false; if (!peek) { book.opened = Date.now(); saveBook(book); }
   const sel = $('chapter'); sel.replaceChildren(...book.chapters.map((c, i) => { const o = make('option', '', c.title); o.value = i; return o; }));
-  goTo(B.at); if (kept('choosing')?.id === id) { const { a, z } = kept('choosing'); if (B.els[z]) { goTo(a); choose(a, z); } } else choose();
+  goTo(B.at, { center: opts.center === true }); if (!peek && kept('choosing')?.id === id) { const { a, z } = kept('choosing'); if (B.els[z]) { goTo(a); choose(a, z); } } else choose();
+  if (H) chat.onBookOpen(id, { peek });
 }
 const chapterOf = i => { let c = 0; B.book.chapters.forEach((x, k) => { if (x.at <= i) c = k; }); return c; };
-function goTo(i) { if (!B.els) renderBook(); const e = i > 0 && B.els[i]; scrollTo(0, e ? e.getBoundingClientRect().top + scrollY - 70 : 0); B.at = i; mark(); settled(); }
+function goTo(i, opts = {}) { if (!B.els) renderBook(); const e = i > 0 && B.els[i], pad = opts.center ? Math.min(220, Math.round(innerHeight * .22)) : 70; scrollTo(0, e ? Math.max(0, e.getBoundingClientRect().top + scrollY - pad) : 0); B.at = i; mark(); settled(); }
 // The whole book is one long page, so reading runs on from chapter to chapter. Text is light; pictures load when near.
 function renderBook() {
   const { book, blocks } = B, starts = new Set(book.chapters.map(c => c.at)), els = [], page = document.createDocumentFragment();
@@ -415,7 +428,7 @@ function stepChapter(d) {
   if (!B) return; const c = chapterOf(B.at) + d, ch = B.book.chapters; if (c < 0 || c >= ch.length) return;
   const sel = $('chapter'); sel.value = c; sel.dispatchEvent(new Event('change'));
 }
-function settled() { if (!B) return; const c = chapterOf(B.at); if (+$('chapter').value !== c) $('chapter').value = c; syncChapters(c); later(); clearTimeout(posTimer); posTimer = setTimeout(() => { if (B && B.book.pos !== B.at) { B.book.pos = B.at; saveBook(B.book); } }, 2500); }
+function settled() { if (!B) return; const c = chapterOf(B.at); if (+$('chapter').value !== c) $('chapter').value = c; syncChapters(c); if (H) chat.onPositionChanged(); later(); clearTimeout(posTimer); if (B.peek) return; posTimer = setTimeout(() => { if (B && !B.peek && B.book.pos !== B.at) { B.book.pos = B.at; saveBook(B.book); } }, 2500); }
 // Turning the device lays the text out again; the paragraph being read stays where it was.
 let width = innerWidth, turn = 0;
 addEventListener('resize', () => {
@@ -467,13 +480,14 @@ function beside() {                  // under the selected words, clear of the d
   const w = box.offsetWidth, h = box.offsetHeight, most = innerHeight - h - 16; let x = (touch ? innerWidth : 2 * z.right) / 2 - w / 2, y = z.bottom + (touch ? 72 : 8);   // the device's menu takes up to 60 above or below the words
   if (y > most) y = touch ? (a.top < 190 ? Math.max(a.top, 60) + 70 : a.top - 72 - h) : a.top > h + 70 ? a.top - h - 8 : most; box.style.left = Math.max(10, Math.min(innerWidth - w - 10, x)) + 'px'; box.style.top = y + 'px';
 }
-function offer() { if (held) return; picked = selection(); $('beside').hidden = !picked; if (!picked) return; $('pickGo').disabled = picked.much; $('pickGo').textContent = picked.much ? 'Too long for one picture' : 'Draw selected'; beside(); }
+function offer() { if (held) return; picked = selection(); $('beside').hidden = !picked; if (!picked) return; $('pickGo').disabled = picked.much; $('pickGo').textContent = picked.much ? 'Too long for one picture' : 'Draw selected'; $('askSel').hidden = !H; beside(); }
 const soon = ms => { clearTimeout(pickTimer); pickTimer = setTimeout(offer, ms); };
 document.addEventListener('selectionchange', () => soon(touch ? 350 : 120));
 addEventListener('pointerdown', e => { touch = e.pointerType !== 'mouse'; selecting = !!String(getSelection()); held = !touch || !!e.target.closest?.('#beside'); }, true);
 for (const k of ['pointerup', 'pointercancel']) addEventListener(k, () => { held = false; soon(touch ? 350 : 30); }, true);
 addEventListener('scroll', () => { if (picked) beside(); }, { passive: true }); addEventListener('resize', () => { if (picked) beside(); });
 $('beside').onpointerdown = e => e.preventDefault(); $('pickGo').onclick = () => { const at = picked?.at; if (!at) return; getSelection().removeAllRanges(); picked = null; $('beside').hidden = true; request(at); };
+$('askSel').onclick = () => { const at = picked?.at; if (!at || !B) return; const snippet = Plan.text(B.blocks, at).slice(0, 260).trim(); getSelection().removeAllRanges(); picked = null; $('beside').hidden = true; chat.open(`In context of what I've read so far, what is this referring to: "${snippet}"?`); };
 // ---- tap a person's name: their portrait, or a button to ask for one. The text itself stays as it is.
 let whoAt = 0; const noWho = () => { $('whois').hidden = true; $('whois').replaceChildren(); };
 function letterAt(ev) {
@@ -500,15 +514,21 @@ $('words').addEventListener('click', ev => {     // tap any paragraph to ask for
   if (on) { if (wide.matches && !has(on)) { if (B.open?.delete(on.id)) keepPlace(arrange, on); else place(on, true); } return; }   // a passage still waiting for its picture: the button for it, or away again
   const box = make('span', 'ask'), b = make('button', '', 'Draw this paragraph'); box.append(b); b.onclick = () => { box.remove(); const s = { id: `s${i}-${i}`, p: i, q: i, title: 'This paragraph', kind: 'moment', who: [] }; B.scenes.set(s.id, s); place(s, true); paused = false; draw(s, true); }; p.after(box);
 });
-const leave = () => { noWho(); getSelection().removeAllRanges(); clearTimeout(workTimer); told = ''; if (B) { clearTimeout(posTimer); B.book.pos = B.at; saveBook(B.book); } job?.ctl.abort(); choose(); B = null; show('library'); };
+const leave = () => { noWho(); getSelection().removeAllRanges(); clearTimeout(workTimer); told = ''; if (B) { clearTimeout(posTimer); if (!B.peek) { B.book.pos = B.at; saveBook(B.book); } } job?.ctl.abort(); choose(); if (H) chat.onLeave(); B = null; show('library'); };
 $('back').onclick = leave; $('chapter').onchange = e => goTo(B.book.chapters[+e.target.value].at);
 $('prevCh').onclick = () => stepChapter(-1); $('nextCh').onclick = () => stepChapter(1);
 $('style').append(...Object.entries(Art.STYLES).map(([k, s]) => { const o = make('option', '', s.name); o.value = k; return o; }));
-function options() { if (!B) return; if (H && B.work) $('when').value = B.work.mode; $('shTitle').textContent = B.book.title; $('shWhy').textContent = B.book.guide?.why || ''; $('style').value = B.book.style || 'watercolor'; $('pic').value = B.book.pic || 'paint'; $('style').disabled = ['clear', 'mix'].includes(B.book.pic); if (!H) $('when').value = settings.auto ? 'auto' : 'tap'; if (H) { drawingNote(); } $('castBox').hidden = !H; $('size').value = settings.size; $('remove').textContent = 'Remove book'; if (H) fillBy(); $('sheet').showModal(); }
+function options() { if (!B) return; if (H && B.work) $('when').value = B.work.mode; $('shTitle').textContent = B.book.title; $('shWhy').textContent = B.book.guide?.why || ''; $('style').value = B.book.style || 'watercolor'; $('pic').value = B.book.pic || 'paint'; $('style').disabled = ['clear', 'mix'].includes(B.book.pic); if (!H) $('when').value = settings.auto ? 'auto' : 'tap'; if (H) { drawingNote(); } $('castBox').hidden = !H; $('shChat').hidden = !H; $('shSeries').hidden = !H || !series.hasMultipleBooks(); $('size').value = settings.size; $('remove').textContent = 'Remove book'; if (H) fillBy(); $('sheet').showModal(); }
 $('opts').onclick = options;
 const panels = Panels({ $, make, H, books, has, picture, toImg, say, reading: () => view === 'reader' && B?.els ? B : null, inOrder, goTo, openBook, changed: () => { view === 'library' ? watch() : work(); } }); if (H) H.waits = p => waits(p);
 const last = () => { let a = 0, z = B?.els?.length || 0; while (a < z) { const m = (a + z) >> 1; B.els[m].getBoundingClientRect().top < innerHeight - 20 ? a = m + 1 : z = m; } return a - 1; };   // the last paragraph on the screen
 const companion = Companion({ $, make, H, has, say, reading: () => view === 'reader' && B?.els ? B : null, goTo, work, last }), beside_ = t => companion.show(t, () => panels.gallery()); companion.tabs(() => panels.gallery());
+const series = Series({ $, make, H, books, store: { get: (...a) => store.get(...a) }, say, reading: () => view === 'reader' && B?.els ? B : null, onChanged: () => { if (view === 'library') fillShelf(); chat.onSeriesChanged(); } });
+const chat = Chat({ $, make, H, books, store: { get: (...a) => store.get(...a), put: (...a) => store.put(...a) }, say, reading: () => view === 'reader' && B?.els ? B : null, last, goTo, openBook, series });
+$('ask').hidden = !H; $('ask').onclick = () => chat.toggle();
+$('toSeries').onclick = () => series.open();
+$('shChat').onclick = () => { $('sheet').close(); chat.open(); };
+$('shSeries').onclick = () => { $('sheet').close(); series.open(B?.book?.id); };
 $('pics').onclick = () => beside_('pics'); $('shPeople').onclick = () => { $('sheet').close(); beside_('people'); }; $('shPlaces').onclick = () => { $('sheet').close(); beside_('places'); }; $('shPics').onclick = () => { $('sheet').close(); beside_('pics'); }; $('shDesk').hidden = !H; $('shDesk').onclick = () => { $('sheet').close(); panels.drawings(); }; $('toDesk').onclick = () => panels.drawings();
 $('shChoose').onclick = () => { $('sheet').close(); let i = B.at; while (i < B.els.length - 1 && B.els[i].tagName !== 'P') i++; choose(i); };
 $('retry').onclick = () => { $('retry').hidden = true; H.call(`/api/work/${B.book.id}`, 'POST', { resume: true }).then(work, () => reach(false)); };
@@ -526,8 +546,8 @@ $('when').onchange = e => {                       // on the Mac this is kept for
 const textSize = () => document.documentElement.style.setProperty('--size', settings.size + 'px');
 $('size').oninput = e => { settings.size = +e.target.value; keepPlace(textSize); }; $('size').onchange = saveSettings;
 async function removeBook(id) { books.delete(id); try { if (H) await store.del(id);   // first, so the Mac stops drawing it
-  if (H) for (const s of await store.list(id + '/scenes')) for (const n of new Set([s.img, s.top?.img, s.other?.img, s.other?.top?.img, ...Object.values(s.versions || {}).map(v => v.img)])) if (n) H.remove(n); if (H) for (const g of Object.values((await store.get(id + '/mem/atlas'))?.grounds || {})) { if (g.img) H.remove(g.img); for (const v of Object.values(g.spots || {})) if (v?.img) H.remove(v.img); } if (H) for (const v of Object.values((await store.get(id + '/mem/looks'))?.sheets || {})) if (v.img) H.remove(v.img); for (const c of ['chunks', 'scenes', 'mem']) for (const d of await store.list(`${id}/${c}`)) await store.del(`${id}/${c}/${d.id}`); await store.del(id); } catch (e) { trouble(e); } }
-$('remove').onclick = async e => { if (e.target.textContent === 'Remove book') { e.target.textContent = 'Remove it and its pictures?'; return; } const id = B.book.id; $('sheet').close(); clearTimeout(posTimer); job?.ctl.abort(); choose(); B = null; books.delete(id); show('library'); await removeBook(id); };
+  if (H) for (const s of await store.list(id + '/scenes')) for (const n of new Set([s.img, s.top?.img, s.other?.img, s.other?.top?.img, ...Object.values(s.versions || {}).map(v => v.img)])) if (n) H.remove(n); if (H) for (const g of Object.values((await store.get(id + '/mem/atlas'))?.grounds || {})) { if (g.img) H.remove(g.img); for (const v of Object.values(g.spots || {})) if (v?.img) H.remove(v.img); } if (H) for (const v of Object.values((await store.get(id + '/mem/looks'))?.sheets || {})) if (v.img) H.remove(v.img); for (const c of ['chunks', 'scenes', 'mem']) for (const d of await store.list(`${id}/${c}`)) await store.del(`${id}/${c}/${d.id}`); await store.del(id); if (H) series.load({ autoDetect: false }); } catch (e) { trouble(e); } }
+$('remove').onclick = async e => { if (e.target.textContent === 'Remove book') { e.target.textContent = 'Remove it and its pictures?'; return; } const id = B.book.id; $('sheet').close(); clearTimeout(posTimer); job?.ctl.abort(); choose(); if (H) chat.onLeave(); B = null; books.delete(id); show('library'); await removeBook(id); };
 
 // ---- drawing from a page in another app
 let P = null, results = [];
@@ -593,6 +613,7 @@ async function start(was) {
   if (H && loaded && !settings.mixed) { settings.mixed = true; settings.pic = 'mix'; }
   clearTimeout(slow); $('notice').hidden = loaded && store.saved; if (H && !loaded) { const wait = async () => { if (!books.size && await H.engines().catch(() => null)) location.reload(); else setTimeout(wait, 8000); }; setTimeout(wait, 8000); } $('notice').textContent = loaded ? 'Saving is not available in this view, so books you open now will be gone when you close it.' : 'Your books can\'t be reached right now. They will appear here when the connection is back.';
   $('add').disabled = $('toPage').disabled = false; textSize(); window.claude?.hot?.snapshot?.(() => ({ view, id: B?.book.id || P?.id }));
+  if (H && loaded) series.load();
   if (location.hash === '#page' || was?.view === 'page') openPage(was?.id); else if (was?.view === 'reader' && books.has(was.id)) openBook(was.id); else if (H && books.has(localStorage.getItem('open'))) openBook(localStorage.getItem('open')); else show('library');   // iPads close home screen apps often: come back to the open book
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);

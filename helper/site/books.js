@@ -43,7 +43,7 @@ const Books = (() => {
     if (!keep.length || keep[0].at > 0) {
       if (keep.length && keep[0].at < 4) keep[0].at = 0; else keep.unshift({ title: keep.length ? 'Opening pages' : b.title, at: 0 });
     }
-    return { title: b.title, author: b.author, blocks: b.blocks, chapters: keep };
+    return { title: b.title, author: b.author, blocks: b.blocks, chapters: keep, ...(b.seriesName ? { seriesName: b.seriesName } : {}), ...(b.seriesIndex != null ? { seriesIndex: b.seriesIndex } : {}) };
   }
 
   // ---- web-page markup (used by EPUB too)
@@ -100,7 +100,22 @@ const Books = (() => {
     if (!toc.length && ncx) for (const p of all(xml(await read(ncx.path) || '<x/>'), 'navPoint')) { const h = all(p, 'content')[0]?.getAttribute('src'); if (h) add(ncx.path, h, all(p, 'text')[0]?.textContent || ''); }
     if (toc.length < 2) blocks.forEach((b, i) => b[0] === 'h' && heads.push({ title: b.slice(1), at: i }));
     const seen = new Set(), chapters = (toc.length < 2 ? heads : toc).filter(c => !seen.has(c.at) && seen.add(c.at));
-    return { title: all(opf, 'title')[0]?.textContent, author: all(opf, 'creator').map(e => e.textContent).join(', '), blocks: strip(blocks, chapters), chapters };
+    // Optional EPUB 2 (Calibre) / EPUB 3 (belongs-to-collection) series metadata hints
+    const metas = all(opf, 'meta');
+    let seriesName = '', seriesIndex = null;
+    const calSeries = metas.find(m => m.getAttribute('name') === 'calibre:series')?.getAttribute('content');
+    const calIdx = metas.find(m => m.getAttribute('name') === 'calibre:series_index')?.getAttribute('content');
+    if (calSeries) { seriesName = tidy(calSeries); if (calIdx != null && Number.isFinite(+calIdx)) seriesIndex = +calIdx; }
+    if (!seriesName) {
+      const col = metas.find(m => m.getAttribute('property') === 'belongs-to-collection');
+      if (col) {
+        seriesName = tidy(col.textContent || '');
+        const cid = col.getAttribute('id');
+        const pos = cid && metas.find(m => m.getAttribute('refines') === '#' + cid && m.getAttribute('property') === 'group-position')?.textContent;
+        if (pos != null && Number.isFinite(+pos.trim())) seriesIndex = +pos.trim();
+      }
+    }
+    return { title: all(opf, 'title')[0]?.textContent, author: all(opf, 'creator').map(e => e.textContent).join(', '), ...(seriesName ? { seriesName } : {}), ...(seriesIndex != null ? { seriesIndex } : {}), blocks: strip(blocks, chapters), chapters };
   }
 
   // Drop Project Gutenberg's licence text, which is not part of the book.
