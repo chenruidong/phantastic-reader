@@ -21,6 +21,7 @@ struct DiskCache: Sendable {
     }
 
     func has(_ key: String) -> Bool { FileManager.default.fileExists(atPath: file(key).path) }
+    func date(_ key: String) -> Date? { (try? FileManager.default.attributesOfItem(atPath: file(key).path))?[.modificationDate] as? Date }
 
     func get(_ key: String) -> (Entry, Data)? {
         let f = file(key)

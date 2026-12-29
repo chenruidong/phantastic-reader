@@ -17,6 +17,7 @@ const Companion = ({ $, make, H, has, say, reading, goTo, work, last }) => {
   // ---- how far the book has been read for this
   function state(B, what) {
     const w = B.work, l = []; if (note) l.push(make('p', 'small', note));
+    if (H?.away) { l.push(make('p', 'small', 'Your Mac is offline — showing what was collected so far.')); return l; }
     if (w?.off) l.push(make('p', 'small', 'Pictures are turned off for this book.')); else if (!w) l.push(make('p', 'small', 'The Mac can\'t be reached right now. This is what is known so far.'));
     else if (!w.atlasOn) { l.push(make('p', 'small', `Nothing is collected by itself while drawing is stopped for this book.`), button(`Collect ${what} from the book`, ask(B, { atlas: true }, fill), 'wide'), make('p', 'small', 'This reads the text on the Mac. It draws nothing.')); }
     else if (w.stopped && w.collecting) l.push(make('p', 'small', 'All drawing is stopped, so nothing more is collected for now.')); else if (w.collecting) l.push(make('p', 'small', `Still being collected from the pages up to here, so more will appear.`));
@@ -31,7 +32,8 @@ const Companion = ({ $, make, H, has, say, reading, goTo, work, last }) => {
     const told = all.filter(p => p.portrait), grid = make('div', 'grid faces');
     for (const p of told) { const b = button('', () => { person = p.name; fill(true); }, 'shot'); b.append(face(p), make('span', '', p.name)); grid.append(b); }
     const out = [...told.length ? [grid] : [make('p', '', 'No portraits yet, up to where you are.')]];
-    out.push(make('p', 'small', 'To add someone, tap their name in the book.')); if (B.work && !B.work.atlasOn) out.push(...state(B, 'the people')); return out;
+    if (!H?.away) out.push(make('p', 'small', 'To add someone, tap their name in the book.'));
+    if (H?.away || (B.work && !B.work.atlasOn)) out.push(...state(B, 'the people')); return out;
   }
   function one(B, p) {
     const out = [back('All people', () => { person = null; fill(true); })], head = make('div', 'person'), pic = make('div', 'portrait'), side = make('div', '');

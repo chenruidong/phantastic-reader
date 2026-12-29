@@ -62,7 +62,7 @@ function show(v) {
   if (v !== 'library' && books.size) $('notice').hidden = true; if (v !== 'page' && location.hash === '#page') history.replaceState(null, '', '#library'); scrollTo(0, 0);
   if (v === 'library') { shelf(); watch(); setup(); }
 }
-const H = window.helper || null, has = s => !!(s.svg || s.img), engineNow = () => !H ? 'claude' : !H.state || H.state[settings.by] === 'ready' ? settings.by : ['codex', 'agy', 'claude'].find(e => H.state?.[e] === 'ready') || 'codex';
+const H = window.helper || null, macOff = () => !!H?.away, has = s => !!(s.svg || s.img), engineNow = () => !H ? 'claude' : !H.state || H.state[settings.by] === 'ready' ? settings.by : ['codex', 'agy', 'claude'].find(e => H.state?.[e] === 'ready') || 'codex';
 const picture = async (s, style, w) => { if (s.parts) style = null; if (s.img) return (await fetch('/pics/' + s.img)).blob(); const c = await Art.paint(s.svg.includes('xmlns=') ? s.svg : Art.clean(s.svg), style, w), blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .9)); c.width = c.height = 0; return blob; };
 const toImg = blob => { const i = new Image(), u = URL.createObjectURL(blob); i.onload = i.onerror = () => URL.revokeObjectURL(u); i.src = u; return i; };
 
@@ -90,24 +90,31 @@ function stateOf(w) {
   return n + (w.scanning ? '. Reading it now.' : w.place === 0 ? '. Drawn first, a few each hour.' : '. Waiting its turn.');
 }
 function fillShelf() {
-  $('away').hidden = !H?.away || !rows.size;
+  const off = macOff();
+  $('away').hidden = !off;
+  if (off) $('awayText').textContent = H.configured === false ? 'No Mac connected. You can add and read books on this device; drawing and reading assistant are off.' : 'Your Mac is offline. Reading works normally; drawing and reading assistant are off until it is back.';
   if (H) {
-    const l = Object.values(H.work || {}), n = l.reduce((n, w) => n + w.busy, 0), canSeries = series.hasMultipleBooks();
+    const l = off ? [] : Object.values(H.work || {}), n = l.reduce((n, w) => n + w.busy, 0), canSeries = !off && series.hasMultipleBooks();
     $('toSeries').hidden = !canSeries; $('toDesk').hidden = !l.length;
     $('desk').hidden = !rows.size || (!l.length && !canSeries);
-    $('deskLine').textContent = H.away || !l.length ? '' : l.some(w => w.stopped) ? 'All drawing is stopped.' : n ? `${n} ${n === 1 ? 'picture is' : 'pictures are'} being drawn.` : 'Nothing is being drawn right now.';
+    $('deskLine').textContent = off || !l.length ? '' : l.some(w => w.stopped) ? 'All drawing is stopped.' : n ? `${n} ${n === 1 ? 'picture is' : 'pictures are'} being drawn.` : 'Nothing is being drawn right now.';
   }
   for (const [id, { b, bar, line, serBadge, menu, more }] of rows) {
     const si = H ? series.infoFor(id) : null;
     if (si?.series) { serBadge.hidden = false; serBadge.textContent = `${si.series.name} · Book ${si.index + 1} of ${si.total}`; }
     else { serBadge.hidden = true; serBadge.textContent = ''; }
-    const w = H?.work?.[id], open = menuFor === id; if (w) { const away = H.away, all = w.old ? w.drawn : w.found; bar.hidden = !all || w.off; bar.firstChild.style.width = all ? `${(w.old ? w.drawn - w.old : w.drawn) / all * 100}%` : 0; line.textContent = away ? `${w.drawn} ${w.drawn === 1 ? 'picture' : 'pictures'}.` : stateOf(w); if (!b.cover && w.cover) { b.cover = w.cover; if (!menuFor) return shelf(); } }
+    const w = H?.work?.[id];
+    if (off) { bar.hidden = true; line.textContent = w?.drawn ? `${w.drawn} ${w.drawn === 1 ? 'picture' : 'pictures'}.` : ''; }
+    else if (w) { const all = w.old ? w.drawn : w.found; bar.hidden = !all || w.off; bar.firstChild.style.width = all ? `${(w.old ? w.drawn - w.old : w.drawn) / all * 100}%` : 0; line.textContent = stateOf(w); if (!b.cover && w.cover) { b.cover = w.cover; if (!menuFor) return shelf(); } }
+    const hasActions = !off || !!(w?.drawn || b.cover || b.localOnly);
+    more.hidden = !hasActions;
+    const open = hasActions && menuFor === id;
     more.setAttribute('aria-expanded', open); menu.hidden = !open; if (!open) { menu.replaceChildren(); continue; } if (menu.childElementCount) continue;
     const add = (t, act, k = '') => { const x = make('button', k, t); x.type = 'button'; x.onclick = () => act(x); menu.append(x); }, tell = v => { menuFor = ''; fillShelf(); H.call('/api/work/' + id, 'POST', v).then(look, () => say('The Mac can\'t be reached, so nothing was changed.', 'OK')); };
-    if (w?.drawn) add('Pictures', async () => { menuFor = ''; await openBook(id); beside_('pics'); });
-    if (H && series.hasMultipleBooks()) add('Book series', () => { menuFor = ''; fillShelf(); series.open(id); });
-    if (w && !w.off) { if (w.mode !== 'tap' && w.place > 1) add('Draw this one next', () => tell({ next: true })); add(w.mode === 'tap' ? 'Draw this book' : 'Stop drawing this book', () => { if (w.mode === 'tap') delete b.hold; tell({ mode: w.mode === 'tap' ? 'ahead' : 'tap', ...(w.mode === 'tap' ? { resume: true } : { stop: true }) }); }); if (w.paused && !w.paused.soft && !H.away) add('Try now', () => tell({ resume: true })); }
-    add('Remove book', x => { if (x.textContent === 'Remove book') { x.textContent = 'Remove it and its pictures?'; return; } menuFor = ''; books.delete(id); shelf(); removeBook(id); }, 'warn');
+    if (w?.drawn || (off && b.cover)) add('Pictures', async () => { menuFor = ''; await openBook(id); beside_('pics'); });
+    if (H && !off && series.hasMultipleBooks()) add('Book series', () => { menuFor = ''; fillShelf(); series.open(id); });
+    if (w && !w.off && !off) { if (w.mode !== 'tap' && w.place > 1) add('Draw this one next', () => tell({ next: true })); add(w.mode === 'tap' ? 'Draw this book' : 'Stop drawing this book', () => { if (w.mode === 'tap') delete b.hold; tell({ mode: w.mode === 'tap' ? 'ahead' : 'tap', ...(w.mode === 'tap' ? { resume: true } : { stop: true }) }); }); if (w.paused && !w.paused.soft) add('Try now', () => tell({ resume: true })); }
+    if (!off || b.localOnly) add('Remove book', x => { if (x.textContent === 'Remove book') { x.textContent = 'Remove it and its pictures?'; return; } menuFor = ''; books.delete(id); shelf(); removeBook(id); }, 'warn');
   }
 }
 // What is missing before anything can be drawn, in plain words. Only shown while no drawing tool is ready.
@@ -120,15 +127,64 @@ function setup() {
 }
 const old = t => t && Math.abs(Date.now() - t) > 180000;     // an answer kept from earlier, shown while the Mac is away, says nothing about now
 const look = async () => { try { const l = await H.call('/api/work'); H.work = l; reach(!Object.values(l).some(w => old(w.now))); } catch (e) { reach(false); throw e; } finally { if (view === 'library') fillShelf(); } };
+function applyOfflineUI() {
+  const off = macOff();
+  document.documentElement.classList.toggle('mac-offline', off);
+  $('toPage').hidden = off;
+  $('ask').hidden = !H || off;
+  if (off) {
+    picked = null; $('beside').hidden = true; noWho();
+    const askEl = $('words').querySelector('.ask'); if (askEl) keepPlace(() => askEl.remove());
+    if (chosen) choose();
+    if ($('drawings').open) $('drawings').close();
+    if ($('seriesDialog').open) $('seriesDialog').close();
+  }
+  chat?.onReachChanged?.(!off);
+  drawingNote();
+  if ($('sheet').open && B) syncOptions();
+  if (view === 'library') { fillShelf(); setup(); }
+  if (view === 'reader' && B) { for (const s of B.scenes.values()) if (s.fig) s.fig.draw(); arrange(); }
+}
 // Is the Mac there? Said quietly in the book list and in Options, never over the text.
-function reach(yes) {
-  const was = H.away; H.away = !yes; if (yes) { lost = 0; if (unsent.size) sendWaiting(); if (!H.state) H.engines().then(s => { H.state = s; }, () => {}); if (B) for (const s of B.scenes.values()) if (s.local) { delete s.local; s.failed = ''; redraw(s); } }
-  else if (B && !was) for (const s of B.scenes.values()) if (s.busy && job?.s !== s && !has(s)) { s.busy = ''; redraw(s); }
-  if (was !== H.away) drawingNote();
+function reach(yes, opts) {
+  if (!H) return;
+  if (opts && typeof opts.configured === 'boolean') H.configured = opts.configured;
+  const was = H.away; H.away = !yes;
+  if (yes) {
+    lost = 0; told = '';
+    if (unsent.size) sendWaiting();
+    if (!H.state) H.engines().then(s => { H.state = s; if (view === 'library') setup(); }, () => {});
+    if (B) for (const s of B.scenes.values()) if (s.local) { delete s.local; s.failed = ''; redraw(s); }
+    if (was) {
+      series?.load?.();
+      if (view === 'library') {
+        store?.list?.('').then(list => {
+          for (const d of list) if (d.id.startsWith('b-')) books.set(d.id, d);
+          if (view === 'library') shelf();
+        }).catch(() => {});
+        watch();
+      } else if (view === 'reader' && B) work();
+    }
+  } else {
+    if (window.readerApp) { clearTimeout(watchTimer); clearTimeout(workTimer); }
+    if (B && !was) for (const s of B.scenes.values()) if (s.busy && job?.s !== s && !has(s)) { s.busy = ''; redraw(s); }
+  }
+  if (was !== H.away || opts) applyOfflineUI();
 }
 // How drawing goes for the open book, kept up to date while Options is open.
-function drawingNote() { if (!H || !B) return; const w = B.work; $('shProg').textContent = H.away ? 'The Mac can\'t be reached right now. You can go on reading; new pictures come when it can.' : progress(w); $('retry').hidden = H.away || !w?.paused || !!w.paused.soft || w.mode === 'tap'; }
-async function watch() { clearTimeout(watchTimer); if (!H || view !== 'library') return; if (!document.hidden) await look().catch(() => {}); clearTimeout(watchTimer); watchTimer = setTimeout(watch, 8000); }
+function drawingNote() {
+  if (!H || !B) return;
+  const w = B.work;
+  $('shProg').textContent = H.away ? (H.configured === false ? 'No Mac connected. Drawing and reading assistant are off.' : 'Your Mac is offline. Drawing and reading assistant are off until it is back.') : progress(w);
+  $('retry').hidden = H.away || !w?.paused || !!w.paused.soft || w.mode === 'tap';
+}
+async function watch() {
+  clearTimeout(watchTimer); if (!H || view !== 'library') return;
+  if (H.away && window.readerApp) return;
+  if (!document.hidden) await look().catch(() => {});
+  clearTimeout(watchTimer);
+  if (!(H.away && window.readerApp)) watchTimer = setTimeout(watch, H.away ? 20000 : 8000);
+}
 
 // ---- opening a file
 async function addFiles(files) {                  // one opens; several join the list
@@ -143,9 +199,9 @@ async function addFile(file, stay) {
     const got = await Books.open(file, p => note(`Opening ${file.name}: ${Math.round(p * 100)}%`)), id = 'b-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const enc = new TextEncoder(), chunks = []; let cur = [], size = 0;
     for (const b of got.blocks) { const n = enc.encode(JSON.stringify(b)).length + 1; if (size + n > 180000) { chunks.push(cur); cur = []; size = 0; } cur.push(b); size += n; } chunks.push(cur);
-    const book = { id, kind: 'file', title: got.title, author: got.author, ...(got.seriesName ? { seriesName: got.seriesName } : {}), ...(got.seriesIndex != null ? { seriesIndex: got.seriesIndex } : {}), chapters: got.chapters, total: got.blocks.length, chunks: chunks.length, pos: 0, style: null, guide: null, pic: settings.pic, opened: Date.now() };
+    const book = { id, kind: 'file', title: got.title, author: got.author, ...(got.seriesName ? { seriesName: got.seriesName } : {}), ...(got.seriesIndex != null ? { seriesIndex: got.seriesIndex } : {}), chapters: got.chapters, total: got.blocks.length, chunks: chunks.length, pos: 0, style: null, guide: null, pic: settings.pic, opened: Date.now(), ...(macOff() ? { localOnly: true } : {}) };
     for (let i = 0; i < chunks.length; i++) { note(`Saving ${got.title}: ${Math.round((i + 1) / chunks.length * 100)}%`); await store.put(`${id}/chunks/c${String(i).padStart(3, '0')}`, { b: chunks[i] }); }
-    await store.put(id, book); books.set(id, book); note(''); if (!stay) { if (H) series.load(); await openBook(id, got.blocks); }
+    await store.put(id, book); books.set(id, book); note(''); if (!stay) { if (H && !macOff()) series.load(); await openBook(id, got.blocks); }
   } catch (e) { console.warn(e); $('add').disabled = false; const t = (e.friendly ? e.message : e?.code === 'quota_exceeded' ? 'Storage is full. Remove a book to make room.' : 'This file could not be opened. If it opens in another reader, please tell Claude which kind of file it is.'); note(t); return t; }
   $('add').disabled = false;
 }
@@ -154,12 +210,12 @@ async function addFile(file, stay) {
 async function openBook(id, blocks, opts = {}) {
   const book = books.get(id), peek = opts.peek === true; show('reader'); $('chNav').hidden = true; if (H && !peek) localStorage.setItem('open', id); $('words').replaceChildren(make('p', '', 'Opening…'));
   try {
-    const [chunks, scenes, memo, atlas] = await Promise.all([blocks ? null : store.list(id + '/chunks'), store.list(id + '/scenes'), store.get(id + '/mem/looks'), H ? store.get(id + '/mem/atlas').catch(() => null) : null]);
+    const [chunks, scenes, memo, atlas] = await Promise.all([blocks ? null : store.list(id + '/chunks'), store.list(id + '/scenes').catch(() => []), store.get(id + '/mem/looks').catch(() => null), H ? store.get(id + '/mem/atlas').catch(() => null) : null]);
     blocks ||= chunks.sort((a, b) => a.id < b.id ? -1 : 1).flatMap(c => c.b);
     if (blocks.length < book.total) throw new Error('missing text');
     const startAt = Number.isInteger(opts.target) ? Math.max(0, Math.min(blocks.length - 1, opts.target)) : (book.pos || 0);
     B = { book, blocks, scenes: new Map(scenes.map(s => [s.id, s])), mem: { looks: [], designs: {}, done: [], ...memo }, parts: Plan.parts(book, blocks), at: startAt, atlas, peek };
-  } catch (e) { console.warn(e); $('words').replaceChildren(make('p', '', 'This book could not be loaded. Check the connection, go back and open it again.')); return; }
+  } catch (e) { console.warn(e); $('words').replaceChildren(make('p', '', macOff() ? 'This book has not been downloaded to this device yet. Open Phantastic once while your Mac is online to read it offline.' : 'This book could not be loaded. Check the connection, go back and open it again.')); return; }
   if (!H && !book.pic) { book.pic = settings.pic; if (book.pic === 'clear') { B.mem.done = []; saveMem(); for (const s of [...B.scenes.values()]) if (!has(s) && !s.skip) { B.scenes.delete(s.id); store.del(`${id}/scenes/${s.id}`).catch(trouble); } } }   // read again for long descriptions
   paused = false; if (!peek) { book.opened = Date.now(); saveBook(book); }
   const sel = $('chapter'); sel.replaceChildren(...book.chapters.map((c, i) => { const o = make('option', '', c.title); o.value = i; return o; }));
@@ -263,6 +319,8 @@ function figure(s, book, o = {}) {
   const f = make('figure'); let open = false; f.draw = () => {
     f.replaceChildren();
     if (s.busy || !has(s)) open = false;
+    if (macOff() && !has(s)) { f.hidden = true; return; }
+    f.hidden = false;
     if (s.busy && H && o.passage && B?.work?.stopped) { const b = make('button', 'todo', 'Start drawing'); b.onclick = () => { b.disabled = true; H.call('/api/work', 'POST', { stop: false }).then(work, () => { b.disabled = false; reach(false); }); }; f.append(make('p', 'soon', 'All drawing is stopped, so this picture waits.'), b); return; }
     if (s.busy) { if (H) { const p = !o.passage ? null : B?.work?.paused; f.append(make('p', 'soon', p && !p.soft ? 'This picture has to wait. ' + waits(p) : 'A picture is on its way.')); return; } const fr = make('div', 'frame live'); fr.style.aspectRatio = s.kind === 'person' ? '9/11' : '4/3'; fr.append(make('span', 'wait', s.busy)); f.append(fr); s.frame = fr; return; }
     if (!has(s)) { const b = make('button', 'todo', s.failed ? 'Try this picture again' : 'Draw this'); b.setAttribute('aria-label', b.textContent + ': ' + s.title); b.onclick = () => { paused = false; draw(s, true); }; f.append(b); swapper(f); if (s.failed || s.stopped) f.append(make('p', '', s.failed || 'You stopped this picture.')); return; }
@@ -274,13 +332,18 @@ function figure(s, book, o = {}) {
     const parts = (kind === 'clear' ? now.parts.filter(p => p.note).map(p => ({ ...p, at: [p.at[0], p.at[1] / .7] })) : (now.parts || []).filter(p => p.show && p.at)).slice(0, 5), box = Clear.labelled(i, parts, { text }), stage = box.firstChild; box.style.setProperty('--shape', w / h); if (w < h) box.style.maxWidth = '30em'; f.append(box);
     if (s.top) { const v = make('button', 'chip view', up ? 'Natural view' : 'From above'); v.onclick = () => { settings.look = up ? 'natural' : 'above'; saveSettings(); Clear.unlight(); for (const x of B?.scenes.values() || [s]) if (x.top) redraw(x); }; stage.append(v); }
     const more = make('button', 'chip more', '⋯'), about = make('div', 'about'); more.setAttribute('aria-label', 'About this picture'); stage.append(more); f.append(about);
-    const show = () => { about.hidden = !open; more.setAttribute('aria-expanded', open); if (!open || about.firstChild) return;
-      about.append(make('p', 'cap', s.caption || s.title)); if (s.filled?.length) about.append(make('p', '', 'Not in the text, a guess: ' + s.filled.join('; ') + '.')); for (const t of found(now)) about.append(make('p', '', t)); if (s.failed) about.append(make('p', '', s.failed));
-      if (H && kind === 'paint') versions(about, s, book);
-      const row = make('div', 'row'), again = make('button', '', kind === 'paint' ? 'Improve' : 'Draw again'), del = make('button', '', 'Remove'); row.append(again);
-      if (H && kind === 'paint' && s.brief) { const c = make('button', '', 'Compare'); c.disabled = !!s.comparing; c.onclick = () => compare(s, book); row.append(c); } swapper(row); maker(row); row.append(del); about.append(row);
-      again.onclick = () => ask(wish => { if (kind === 'paint') return improve(s, book, wish); if (H) for (const k of ['svg', 'img', 'parts', 'top', 'above']) delete s[k]; paused = false; s.wish = wish; draw(s, true); });
-      del.onclick = () => { const was = { ...s }; Clear.unlight(); if (o.passage) { Object.assign(s, { svg: '', img: '', top: null, above: false, parts: null, versions: null, caption: '', filled: [], failed: '', skip: true }); B?.open?.delete(s.id); redraw(s); saveScene(book, s); say('Picture removed.', 'Undo', () => { Object.assign(s, was); redraw(s); saveScene(book, s); }, 8000); } else { f.hidden = true; if (book.keep) store.del(`${book.id}/scenes/${s.id}`).catch(trouble); say('Picture removed.', 'Undo', () => { f.hidden = false; if (book.keep) saveScene(book, s); }, 8000); } }; };
+    const show = () => { about.hidden = !open; more.setAttribute('aria-expanded', open); if (!open) return;
+      about.replaceChildren();
+      about.append(make('p', 'cap', s.caption || s.title)); if (s.filled?.length) about.append(make('p', '', 'Not in the text, a guess: ' + s.filled.join('; ') + '.')); for (const t of found(now)) about.append(make('p', '', t)); if (s.failed && !macOff()) about.append(make('p', '', s.failed));
+      if (H && !macOff() && kind === 'paint') versions(about, s, book);
+      const row = make('div', 'row');
+      if (!macOff()) {
+        const again = make('button', '', kind === 'paint' ? 'Improve' : 'Draw again'), del = make('button', '', 'Remove'); row.append(again);
+        if (H && kind === 'paint' && s.brief) { const c = make('button', '', 'Compare'); c.disabled = !!s.comparing; c.onclick = () => compare(s, book); row.append(c); } swapper(row); maker(row); row.append(del);
+        again.onclick = () => ask(wish => { if (kind === 'paint') return improve(s, book, wish); if (H) for (const k of ['svg', 'img', 'parts', 'top', 'above']) delete s[k]; paused = false; s.wish = wish; draw(s, true); });
+        del.onclick = () => { const was = { ...s }; Clear.unlight(); if (o.passage) { Object.assign(s, { svg: '', img: '', top: null, above: false, parts: null, versions: null, caption: '', filled: [], failed: '', skip: true }); B?.open?.delete(s.id); redraw(s); saveScene(book, s); say('Picture removed.', 'Undo', () => { Object.assign(s, was); redraw(s); saveScene(book, s); }, 8000); } else { f.hidden = true; if (book.keep) store.del(`${book.id}/scenes/${s.id}`).catch(trouble); say('Picture removed.', 'Undo', () => { f.hidden = false; if (book.keep) saveScene(book, s); }, 8000); } };
+      } else { swapper(row); }
+      if (row.childElementCount) about.append(row); };
     more.onclick = () => { open = !open; show(); }; show();
   };
   f.draw(); return f;
@@ -401,7 +464,9 @@ async function tick() {
 // reader is, ask for a picture out of turn, and show what has arrived.
 let workTimer, told = '';
 async function work() {
-  clearTimeout(workTimer); if (!H || view !== 'reader' || !B || document.hidden) return; const mine = B, want = { at: B.at, by: engineNow(), pic: B.book.pic }, key = JSON.stringify([want, B.book.id]);
+  clearTimeout(workTimer); if (!H || view !== 'reader' || !B || document.hidden) return;
+  if (H.away && window.readerApp) return;
+  const mine = B, want = { at: B.at, by: engineNow(), pic: B.book.pic }, key = JSON.stringify([want, B.book.id]);
   try {
     if (key !== told) { await H.call(`/api/work/${B.book.id}`, 'POST', want); told = key; }
     const w = await H.call(`/api/work/${B.book.id}?since=${B.since || 0}`); if (B !== mine) return; if (old(w.now)) throw { code: 'old' }; B.since = w.now; if (w.pic && w.pic !== B.book.pic) { B.book.pic = w.pic; for (const s of B.scenes.values()) if (has(s)) redraw(s); } B.book.cover ||= w.cover; B.work = w; B.mem = { ...B.mem, ...w.mem, looks: w.mem.looks || B.mem.looks }; if (w.atlas) { B.atlas = w.atlas; B.atlasAt = w.now; } companion.changed();
@@ -411,8 +476,8 @@ async function work() {
     for (const s of B.scenes.values()) { const t = has(s) ? '' : w.painting[s.id] || ''; if (job?.s !== s && (s.busy || '') !== t && !has(s)) { s.busy = t; redraw(s); } }
     if (Plan.off(B.book)) { workTimer = setTimeout(work, 30000); return; } const pl = JSON.stringify([w.stopped, w.paused && [w.paused.text, Math.round(w.paused.until / 60000)]]); if (pl !== B.pausedAs) { B.pausedAs = pl; for (const s of B.scenes.values()) if (s.busy && !has(s) && job?.s !== s) redraw(s); }   // only a picture the reader asked for says that it waits
     reach(true); drawingNote();
-  } catch (e) { console.warn(e); told = ''; if (++lost >= 3) reach(false); }
-  workTimer = setTimeout(work, 4000);
+  } catch (e) { console.warn(e); told = ''; if (++lost >= (window.readerApp ? 1 : 3)) reach(false); }
+  if (!(H.away && window.readerApp)) workTimer = setTimeout(work, H.away ? 20000 : 4000);
 }
 let lost = 0; const waits = p => p.text + (p.until && !p.signin ? ` Drawing goes on by itself ${new Date(p.until).toDateString() === new Date().toDateString() ? 'at' : new Date(p.until).toLocaleDateString([], { weekday: 'long' }) + ' at'} ${new Date(p.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : '');
 const progress = w => w?.stopped && !w.off && w.mode !== 'tap' ? `${w.drawn} of ${w.found} pictures drawn. All drawing is stopped.` : w?.paused && !w.off ? `${w.drawn} of ${w.found} pictures drawn. ${waits(w.paused)}` : w?.off ? 'Pictures are turned off for this book.' : !w || !w.parts ? '' : (w.placesOnly ? 'Only places without people are drawn for this book. ' : '') + ( w.old ? `${w.drawn - w.old} of ${w.drawn} pictures repainted.` : w.drawn >= w.found && w.scanned >= w.parts ? `All ${w.drawn} pictures are drawn.` : `${w.drawn} drawn${w.scanned < w.parts ? `, book ${Math.round(w.scanned / w.parts * 100)}% scanned` : ` of ${w.found}`}.`);
@@ -480,7 +545,7 @@ function beside() {                  // under the selected words, clear of the d
   const w = box.offsetWidth, h = box.offsetHeight, most = innerHeight - h - 16; let x = (touch ? innerWidth : 2 * z.right) / 2 - w / 2, y = z.bottom + (touch ? 72 : 8);   // the device's menu takes up to 60 above or below the words
   if (y > most) y = touch ? (a.top < 190 ? Math.max(a.top, 60) + 70 : a.top - 72 - h) : a.top > h + 70 ? a.top - h - 8 : most; box.style.left = Math.max(10, Math.min(innerWidth - w - 10, x)) + 'px'; box.style.top = y + 'px';
 }
-function offer() { if (held) return; picked = selection(); $('beside').hidden = !picked; if (!picked) return; $('pickGo').disabled = picked.much; $('pickGo').textContent = picked.much ? 'Too long for one picture' : 'Draw selected'; $('askSel').hidden = !H; beside(); }
+function offer() { if (held) return; if (macOff()) { picked = null; $('beside').hidden = true; return; } picked = selection(); $('beside').hidden = !picked; if (!picked) return; $('pickGo').disabled = picked.much; $('pickGo').textContent = picked.much ? 'Too long for one picture' : 'Draw selected'; $('askSel').hidden = !H || macOff(); beside(); }
 const soon = ms => { clearTimeout(pickTimer); pickTimer = setTimeout(offer, ms); };
 document.addEventListener('selectionchange', () => soon(touch ? 350 : 120));
 addEventListener('pointerdown', e => { touch = e.pointerType !== 'mouse'; selecting = !!String(getSelection()); held = !touch || !!e.target.closest?.('#beside'); }, true);
@@ -496,20 +561,22 @@ function letterAt(ev) {
   x.setStart(e, 0); x.setEnd(n, o); return { i: +e.dataset.i, pos: x.toString().length };
 }
 function whois(ev) {                 // true when a name was tapped
-  noWho(); if (!H || !B?.els || !B.work || B.work.off || B.work.placesOnly || B.book.placesOnly || String(getSelection())) return false; const t = letterAt(ev), at = t && Math.max(B.at, t.i), p = t && Story.named(B, t.i, at, t.pos); if (!p) return false;
-  const box = $('whois'), add = (text, act, cls = '') => { const b = make('button', cls, text); b.type = 'button'; b.onclick = () => act(b); box.append(b); return b; }, tell = text => { box.replaceChildren(make('p', '', text)); lay(); }, i = t.i, name = p.name, line = B.work.faces?.line || [];
+  noWho(); if (!H || !B?.els || B.work?.off || B.work?.placesOnly || B.book.placesOnly || String(getSelection())) return false; const t = letterAt(ev), at = t && Math.max(B.at, t.i), p = t && Story.named(B, t.i, at, t.pos); if (!p) return false;
+  if (macOff() && !p.portrait) return false;
+  const box = $('whois'), add = (text, act, cls = '') => { const b = make('button', cls, text); b.type = 'button'; b.onclick = () => act(b); box.append(b); return b; }, tell = text => { box.replaceChildren(make('p', '', text)); lay(); }, i = t.i, name = p.name, line = B.work?.faces?.line || [];
   const lay = () => { const w = box.offsetWidth, h = box.offsetHeight; box.style.left = Math.max(10, Math.min(innerWidth - w - 10, ev.clientX - w / 2)) + 'px'; box.style.top = (ev.clientY + 22 + h > innerHeight - 12 ? Math.max(60, ev.clientY - h - 26) : ev.clientY + 22) + 'px'; };
   if (p.portrait) { const b = add('', () => { noWho(); companion.person(name); }, 'who'), im = new Image(); im.alt = 'Portrait of ' + name; im.src = '/pics/' + p.portrait; b.append(im, make('span', '', name)); }
   else if (line.includes(name)) box.append(make('p', '', `A portrait of ${name} is on its way.`));
   else if (p.later) box.append(make('p', '', `There is a portrait of ${name}. It appears a little further on.`));
   else add(`Add a portrait of ${name}`, async b => { b.disabled = true; try { await H.call(`/api/work/${B.book.id}/portrait`, 'POST', { name, at: i }); tell(`${name} will appear under People when the portrait is ready.`); work(); setTimeout(() => { if (box.textContent.startsWith(name)) noWho(); }, 5000); } catch (e) { tell(e?.status < 500 && e.message !== 'name' ? e.message : 'The Mac can\'t be reached right now.'); } }, 'main');
-  if (![...B.scenes.values()].some(s => !s.pick && s.p <= i && s.q >= i)) add('Draw this paragraph', () => { noWho(); request({ p: i, q: i }); });
+  if (!macOff() && ![...B.scenes.values()].some(s => !s.pick && s.p <= i && s.q >= i)) add('Draw this paragraph', () => { noWho(); request({ p: i, q: i }); });
   box.hidden = false; whoAt = scrollY; lay(); return true;
 }
 addEventListener('scroll', () => { if (!$('whois').hidden && Math.abs(scrollY - whoAt) > 60) noWho(); }, { passive: true }); addEventListener('resize', noWho); document.addEventListener('selectionchange', () => { if (String(getSelection())) noWho(); });
 addEventListener('click', ev => { if (!ev.target.closest('#words,#whois')) noWho(); }, true); addEventListener('keydown', e => { if (e.key === 'Escape') noWho(); });
 $('words').addEventListener('click', ev => {     // tap any paragraph to ask for a picture of it
   const p = ev.target.closest('p[data-i]'), old = $('words').querySelector('.ask'); if (ev.target.closest('figure,.ask')) return; keepPlace(() => old?.remove()); if (!chosen && whois(ev)) return;
+  if (macOff()) return;
   if (!p || String(getSelection()) || (old && old.previousSibling === p)) return; const i = +p.dataset.i, on = [...B.scenes.values()].find(s => !s.pick && s.p <= i && s.q >= i);
   if (on) { if (wide.matches && !has(on)) { if (B.open?.delete(on.id)) keepPlace(arrange, on); else place(on, true); } return; }   // a passage still waiting for its picture: the button for it, or away again
   const box = make('span', 'ask'), b = make('button', '', 'Draw this paragraph'); box.append(b); b.onclick = () => { box.remove(); const s = { id: `s${i}-${i}`, p: i, q: i, title: 'This paragraph', kind: 'moment', who: [] }; B.scenes.set(s.id, s); place(s, true); paused = false; draw(s, true); }; p.after(box);
@@ -518,9 +585,22 @@ const leave = () => { noWho(); getSelection().removeAllRanges(); clearTimeout(wo
 $('back').onclick = leave; $('chapter').onchange = e => goTo(B.book.chapters[+e.target.value].at);
 $('prevCh').onclick = () => stepChapter(-1); $('nextCh').onclick = () => stepChapter(1);
 $('style').append(...Object.entries(Art.STYLES).map(([k, s]) => { const o = make('option', '', s.name); o.value = k; return o; }));
-function options() { if (!B) return; if (H && B.work) $('when').value = B.work.mode; $('shTitle').textContent = B.book.title; $('shWhy').textContent = B.book.guide?.why || ''; $('style').value = B.book.style || 'watercolor'; $('pic').value = B.book.pic || 'paint'; $('style').disabled = ['clear', 'mix'].includes(B.book.pic); if (!H) $('when').value = settings.auto ? 'auto' : 'tap'; if (H) { drawingNote(); } $('castBox').hidden = !H; $('shChat').hidden = !H; $('shSeries').hidden = !H || !series.hasMultipleBooks(); $('size').value = settings.size; $('remove').textContent = 'Remove book'; if (H) fillBy(); $('sheet').showModal(); }
+function syncOptions() {
+  if (!B) return;
+  const off = macOff();
+  if (H && B.work) $('when').value = B.work.mode;
+  $('shTitle').textContent = B.book.title; $('shWhy').textContent = B.book.guide?.why || '';
+  $('style').value = B.book.style || 'watercolor'; $('pic').value = B.book.pic || 'paint'; $('style').disabled = ['clear', 'mix'].includes(B.book.pic);
+  if (!H) $('when').value = settings.auto ? 'auto' : 'tap';
+  if (H) drawingNote();
+  $('drawOpts').hidden = off; $('drawChoose').hidden = off;
+  $('castBox').hidden = !H; $('shChat').hidden = !H || off; $('shSeries').hidden = !H || off || !series.hasMultipleBooks(); $('shDesk').hidden = !H || off;
+  $('size').value = settings.size; $('remove').textContent = 'Remove book'; $('remove').hidden = off && !B.book.localOnly;
+  if (H && !off) fillBy();
+}
+function options() { if (!B) return; syncOptions(); $('sheet').showModal(); }
 $('opts').onclick = options;
-const panels = Panels({ $, make, H, books, has, picture, toImg, say, reading: () => view === 'reader' && B?.els ? B : null, inOrder, goTo, openBook, changed: () => { view === 'library' ? watch() : work(); } }); if (H) H.waits = p => waits(p);
+const panels = Panels({ $, make, H, books, has, picture, toImg, say, reading: () => view === 'reader' && B?.els ? B : null, inOrder, goTo, openBook, changed: () => { view === 'library' ? watch() : work(); } }); if (H) { H.waits = p => waits(p); H.setReach = (yes, o) => reach(yes, o); }
 const last = () => { let a = 0, z = B?.els?.length || 0; while (a < z) { const m = (a + z) >> 1; B.els[m].getBoundingClientRect().top < innerHeight - 20 ? a = m + 1 : z = m; } return a - 1; };   // the last paragraph on the screen
 const companion = Companion({ $, make, H, has, say, reading: () => view === 'reader' && B?.els ? B : null, goTo, work, last }), beside_ = t => companion.show(t, () => panels.gallery()); companion.tabs(() => panels.gallery());
 const series = Series({ $, make, H, books, store: { get: (...a) => store.get(...a) }, say, reading: () => view === 'reader' && B?.els ? B : null, onChanged: () => { if (view === 'library') fillShelf(); chat.onSeriesChanged(); } });
@@ -545,8 +625,14 @@ $('when').onchange = e => {                       // on the Mac this is kept for
   const mode = e.target.value, book = B.book; if (mode === 'ahead') delete book.hold; H.call(`/api/work/${book.id}`, 'POST', { mode }).then(() => { if (B?.work) B.work.mode = mode; work(); }, () => { if (B?.work) e.target.value = B.work.mode; say('The Mac can\'t be reached, so nothing was changed.', 'OK'); }); };
 const textSize = () => document.documentElement.style.setProperty('--size', settings.size + 'px');
 $('size').oninput = e => { settings.size = +e.target.value; keepPlace(textSize); }; $('size').onchange = saveSettings;
-async function removeBook(id) { books.delete(id); try { if (H) await store.del(id);   // first, so the Mac stops drawing it
-  if (H) for (const s of await store.list(id + '/scenes')) for (const n of new Set([s.img, s.top?.img, s.other?.img, s.other?.top?.img, ...Object.values(s.versions || {}).map(v => v.img)])) if (n) H.remove(n); if (H) for (const g of Object.values((await store.get(id + '/mem/atlas'))?.grounds || {})) { if (g.img) H.remove(g.img); for (const v of Object.values(g.spots || {})) if (v?.img) H.remove(v.img); } if (H) for (const v of Object.values((await store.get(id + '/mem/looks'))?.sheets || {})) if (v.img) H.remove(v.img); for (const c of ['chunks', 'scenes', 'mem']) for (const d of await store.list(`${id}/${c}`)) await store.del(`${id}/${c}/${d.id}`); await store.del(id); if (H) series.load({ autoDetect: false }); } catch (e) { trouble(e); } }
+async function removeBook(id) {
+  const was = books.get(id); books.delete(id);
+  try {
+    if (H && macOff() && was?.localOnly) { await store.del(id); return; }
+    if (H) await store.del(id);   // first, so the Mac stops drawing it
+    if (H) for (const s of await store.list(id + '/scenes')) for (const n of new Set([s.img, s.top?.img, s.other?.img, s.other?.top?.img, ...Object.values(s.versions || {}).map(v => v.img)])) if (n) H.remove(n); if (H) for (const g of Object.values((await store.get(id + '/mem/atlas'))?.grounds || {})) { if (g.img) H.remove(g.img); for (const v of Object.values(g.spots || {})) if (v?.img) H.remove(v.img); } if (H) for (const v of Object.values((await store.get(id + '/mem/looks'))?.sheets || {})) if (v.img) H.remove(v.img); for (const c of ['chunks', 'scenes', 'mem']) for (const d of await store.list(`${id}/${c}`)) await store.del(`${id}/${c}/${d.id}`); await store.del(id); if (H && !macOff()) series.load({ autoDetect: false });
+  } catch (e) { trouble(e); }
+}
 $('remove').onclick = async e => { if (e.target.textContent === 'Remove book') { e.target.textContent = 'Remove it and its pictures?'; return; } const id = B.book.id; $('sheet').close(); clearTimeout(posTimer); job?.ctl.abort(); choose(); if (H) chat.onLeave(); B = null; books.delete(id); show('library'); await removeBook(id); };
 
 // ---- drawing from a page in another app
@@ -554,6 +640,7 @@ let P = null, results = [];
 const pageBooks = () => [...books.values()].filter(b => b.kind === 'screen').sort((a, b) => (b.opened || 0) - (a.opened || 0));
 const pmsg = t => { $('pmsg').hidden = !t; $('pmsg').textContent = t || ''; };
 async function openPage(id) {
+  if (macOff()) { say('Your Mac is offline — drawing from a page is off.', 'OK', null, 6000); if (view !== 'library' && view !== 'reader') show('library'); return; }
   B = null; P = books.get(id) || pageBooks()[0] || null; show('page'); fillWhich(); await loadPage();
 }
 function fillWhich() { const list = pageBooks(); $('which').replaceChildren(...(list.length ? list : [{ id: '', title: 'Not named' }]).map(b => { const o = make('option', '', b.title); o.value = b.id; return o; })); if (P) $('which').value = P.id; }
@@ -607,14 +694,18 @@ async function start(was) {
   sampleReady = Promise.resolve(window.claude?.use('sample')).then(s => { sample = s || null; }, () => {});
   fetch('hearth.svg').then(r => r.text()).then(t => picture({ svg: Art.clean(t) }, 'watercolor', 1200)).then(b => { const i = toImg(b); i.alt = 'A large farmhouse kitchen with a log fire, two tall wooden seats, a long table and food hanging from the beams'; $('heroPic').firstElementChild.append(i); }).catch(() => $('heroPic').hidden = true);
   $('add').disabled = $('toPage').disabled = true; const slow = setTimeout(() => { $('notice').hidden = false; $('notice').textContent = 'Fetching your books…'; }, 1500);
-  if (H) { H.state = await H.engines().catch(() => null); $('keeps').textContent = 'Books you open are kept on your Mac and reach your other devices only through your tailnet. To find and draw scenes, the book\'s text goes to the tool chosen in Options, on your own plan. Antigravity keeps its own record on the Mac of what it is sent.'; $('sent').textContent = 'The screenshot or passage goes to Claude or Codex on your Mac to be read, then the Mac deletes it. The painter gets only a description in other words. Saved here: the picture, that description and short notes, never the book\'s text.'; $('deep').textContent = location.origin + '/#page'; }
+  if (H) {
+    applyOfflineUI();
+    if (!H.away) H.engines().then(s => { H.state = s; if (view === 'library') setup(); }).catch(() => {});
+    $('keeps').textContent = 'Books you open are kept on your Mac and reach your other devices only through your tailnet. To find and draw scenes, the book\'s text goes to the tool chosen in Options, on your own plan. Antigravity keeps its own record on the Mac of what it is sent.'; $('sent').textContent = 'The screenshot or passage goes to Claude or Codex on your Mac to be read, then the Mac deletes it. The painter gets only a description in other words. Saved here: the picture, that description and short notes, never the book\'s text.'; $('deep').textContent = location.origin + '/#page';
+  }
   store = await Store(); let loaded = true;
   try { for (const d of await store.list('')) if (d.id.startsWith('b-')) books.set(d.id, d); else if (d.id === 'settings') { const { id, ...x } = d; Object.assign(settings, x); if (!settings.paced) { settings.paced = true; if (settings.mode === 'all') settings.mode = 'ahead'; } if (!settings.clear) { settings.clear = true; settings.pic = 'clear'; } } } catch (e) { console.warn(e); loaded = false; }
   if (H && loaded && !settings.mixed) { settings.mixed = true; settings.pic = 'mix'; }
-  clearTimeout(slow); $('notice').hidden = loaded && store.saved; if (H && !loaded) { const wait = async () => { if (!books.size && await H.engines().catch(() => null)) location.reload(); else setTimeout(wait, 8000); }; setTimeout(wait, 8000); } $('notice').textContent = loaded ? 'Saving is not available in this view, so books you open now will be gone when you close it.' : 'Your books can\'t be reached right now. They will appear here when the connection is back.';
+  clearTimeout(slow); $('notice').hidden = loaded && store.saved; if (H && !loaded && !window.readerApp) { const wait = async () => { if (!books.size && await H.engines().catch(() => null)) location.reload(); else setTimeout(wait, 8000); }; setTimeout(wait, 8000); } $('notice').textContent = loaded ? 'Saving is not available in this view, so books you open now will be gone when you close it.' : 'Your books can\'t be reached right now. They will appear here when the connection is back.';
   $('add').disabled = $('toPage').disabled = false; textSize(); window.claude?.hot?.snapshot?.(() => ({ view, id: B?.book.id || P?.id }));
-  if (H && loaded) series.load();
-  if (location.hash === '#page' || was?.view === 'page') openPage(was?.id); else if (was?.view === 'reader' && books.has(was.id)) openBook(was.id); else if (H && books.has(localStorage.getItem('open'))) openBook(localStorage.getItem('open')); else show('library');   // iPads close home screen apps often: come back to the open book
+  if (H && loaded) series.load({ autoDetect: !H.away });
+  if (!macOff() && (location.hash === '#page' || was?.view === 'page')) openPage(was?.id); else if (was?.view === 'reader' && books.has(was.id)) openBook(was.id); else if (H && books.has(localStorage.getItem('open'))) openBook(localStorage.getItem('open')); else { show('library'); if (macOff() && location.hash === '#page') say('Your Mac is offline — drawing from a page is off.', 'OK', null, 6000); }   // iPads close home screen apps often: come back to the open book
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);
 }

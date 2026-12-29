@@ -91,10 +91,21 @@ window.readerApp = (() => {
   { const d = $('sheet'); d.tabIndex = -1; d.setAttribute('autofocus', ''); d.style.outline = 'none'; }
 
   // ---- the Mac, and things handed over by the system
-  const note = make('p', 'appNote', 'Your Mac can\'t be reached, so this is the copy kept on this device. You can read; new pictures will come when it is back.'); note.className = 'notice'; note.hidden = true; $('shelfTitle').before(note);
+  const appPort = window.webkit?.messageHandlers?.app;
+  const openAddress = () => appPort?.postMessage({ do: 'address' });
+  const macBtnLib = make('button', 'macAddrLib', 'Mac address…'), macBtnOpt = make('button', 'macAddrOpt', 'Mac address…');
+  macBtnLib.hidden = macBtnOpt.hidden = true; macBtnLib.onclick = macBtnOpt.onclick = openAddress;
+  if (appPort) { $('away')?.append(' ', macBtnLib); $('shProg')?.after(macBtnOpt); }
   const ready = async () => { for (let i = 0; i < 200 && $('add').disabled; i++) await new Promise(r => setTimeout(r, 100)); };
   const hand = (input, files) => { const d = new DataTransfer(); for (const f of files) d.items.add(f); input.files = d.files; input.dispatchEvent(new Event('change')); };
   ready().then(() => { const d = $('deep'); if (d) d.textContent = 'phantastic://page'; });
+  const syncMacBtns = (ok, configured) => {
+    if (!appPort) return;
+    const label = configured === false ? 'Connect Mac…' : 'Mac address…';
+    macBtnLib.textContent = label; macBtnLib.hidden = ok;
+    macBtnOpt.textContent = label; macBtnOpt.hidden = ok;
+  };
+  syncMacBtns(!window.helper?.away, window.helper?.configured);
   return {
     chapter(n) { const c = $('chapter'), i = c.selectedIndex + n; if (!seen('reader') || i < 0 || i >= c.options.length) return; close(); c.selectedIndex = i; c.dispatchEvent(new Event('change')); },
     picture() { full ? close() : open($('pane').querySelector('figure') || (small.hidden ? [...$('words').querySelectorAll('figure')].find(f => { const r = f.getBoundingClientRect(); return r.bottom > 60 && r.top < innerHeight; }) : null)) || (!small.hidden && small.click()); },
@@ -102,11 +113,15 @@ window.readerApp = (() => {
     openBook() { this.books(); $('add').click(); },
     size(n) { const s = $('size'); s.value = +(root.style.getPropertyValue('--size').replace('px', '') || s.value) + n; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); },
     art, passage(q) { passages(); return starts.get(q) ?? q; },      // for reading aloud: the picture itself, and where its passage begins
-    reach(ok) { note.hidden = ok; },
+    reach(ok, configured = true) { window.helper?.setReach?.(ok, { configured }); syncMacBtns(ok, configured); },
+    configureMac: openAddress,
     refresh() { if (full || this.voice?.on || seen('page') || document.querySelector('dialog[open]') || document.body.classList.contains('chat-open')) return; location.reload(); },
     async receive({ id, name, picture }) {
       await ready(); const b = await (await fetch('/app-inbox/' + id)).blob(), f = new File([b], name, { type: b.type }); this.books();
-      if (picture) { location.hash = '#page'; for (let i = 0; i < 50 && !seen('page'); i++) await new Promise(r => setTimeout(r, 60)); await new Promise(r => setTimeout(r, 400)); hand($('shot'), [f]); } else hand($('file'), [f]);
+      if (picture) {
+        if (window.helper?.away) { const s = $('status'); s.hidden = false; s.firstElementChild.textContent = 'Your Mac is offline — drawing from a page is off.'; const btn = s.lastElementChild; btn.hidden = false; btn.textContent = 'OK'; btn.onclick = () => { s.hidden = true; }; return; }
+        location.hash = '#page'; for (let i = 0; i < 50 && !seen('page'); i++) await new Promise(r => setTimeout(r, 60)); await new Promise(r => setTimeout(r, 400)); hand($('shot'), [f]);
+      } else hand($('file'), [f]);
     }
   };
 })();

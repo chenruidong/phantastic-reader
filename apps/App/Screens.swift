@@ -72,7 +72,10 @@ struct AddressForm: View {
             #if os(macOS)
             Text("Leave this empty to keep them on this Mac. To read the books kept on another Mac of yours, enter its Tailscale address.").fixedSize(horizontal: false, vertical: true)
             #else
-            Text("Enter the Tailscale address of the Mac that runs Phantastic.").fixedSize(horizontal: false, vertical: true)
+            Text(Address.usual == nil
+                 ? "Optional. Enter the Tailscale address of the Mac that runs Phantastic for drawing, reading assistant, and syncing. Leave empty to read on this device only."
+                 : "Enter the Tailscale address of the Mac that runs Phantastic for drawing, reading assistant, and syncing. Leave empty to use the built-in address.")
+                .fixedSize(horizontal: false, vertical: true)
             #endif
             TextField("Address", text: $text, prompt: Text(verbatim: "mac.example.ts.net:10000")).textFieldStyle(.roundedBorder).autocorrectionDisabled().onSubmit(save)
             #if os(iOS)

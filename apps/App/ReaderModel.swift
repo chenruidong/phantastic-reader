@@ -13,6 +13,7 @@ final class ReaderModel: NSObject, ObservableObject {
         #endif
     }
     @Published private(set) var screen = Screen.reading
+    @Published var askingAddress = false
     let web: WKWebView, narrator = Narrator()
     private var link: MacLink
     private let handler: SchemeHandler, relay = Relay()
@@ -31,6 +32,7 @@ final class ReaderModel: NSObject, ObservableObject {
         let c = WKWebViewConfiguration()
         c.setURLSchemeHandler(handler, forURLScheme: SchemeHandler.scheme)
         c.userContentController.add(narrator, name: "voice")
+        c.userContentController.add(relay, name: "app")
         #if os(iOS)
         c.allowsInlineMediaPlayback = true
         #endif
@@ -68,11 +70,17 @@ final class ReaderModel: NSObject, ObservableObject {
         #endif
     }
 
-    private final class Relay: @unchecked Sendable { weak var model: ReaderModel? }
+    private final class Relay: NSObject, WKScriptMessageHandler, @unchecked Sendable {
+        weak var model: ReaderModel?
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let body = message.body as? [String: Any], body["do"] as? String == "address" else { return }
+            Task { @MainActor in self.model?.askingAddress = true }
+        }
+    }
 
     private static let nowhere = URL(string: "http://127.0.0.1:9")!
     private static func link(_ base: URL?, _ copies: URL?, _ relay: Relay) -> MacLink {
-        MacLink(base: base ?? nowhere, cache: DiskCache(root: copies), near: copies != nil && Address.isHere(base?.host())) { ok in Task { @MainActor in relay.model?.reach(ok) } }
+        MacLink(base: base, cache: DiskCache(root: copies), near: copies != nil && Address.isHere(base?.host())) { ok in Task { @MainActor in relay.model?.reach(ok) } }
     }
 
     /// Reads from another Mac, or from the usual one when there is no address. Copies of the other library are kept apart.
@@ -86,8 +94,8 @@ final class ReaderModel: NSObject, ObservableObject {
     func load() {
         starting?.cancel(); starting = nil
         if !fixed {
-            guard let base = Address.current else { screen = .noAddress; return }
             #if os(macOS)
+            guard let base = Address.current else { screen = .noAddress; return }
             if HelperService.included, Address.isHere(base.host()) {
                 screen = .starting
                 starting = Task {
@@ -105,9 +113,10 @@ final class ReaderModel: NSObject, ObservableObject {
     private var unreachable: Bool { if case .unreachable = screen { true } else { false } }
 
     private func reach(_ ok: Bool) {
-        run("window.readerApp?.reach(\(ok))")
-        watch?.cancel()
-        if ok { if unreachable { load() } } else {
+        let hasAddr = fixed || Address.current != nil
+        run("window.readerApp?.reach(\(ok), \(hasAddr))")
+        watch?.cancel(); watch = nil
+        if ok { if unreachable { load() } } else if hasAddr {
             watch = Task { [link] in while !Task.isCancelled { try? await Task.sleep(for: .seconds(15)); if !Task.isCancelled { await link.knock() } } }
         }
     }
@@ -134,6 +143,10 @@ final class ReaderModel: NSObject, ObservableObject {
         leftAt = nil
         if unreachable { load(); return }
         Task {
+            if !(await link.reachable) {
+                await link.knock()
+                return
+            }
             guard Date().timeIntervalSince(t) > 20, await link.movedElsewhere() else { return }
             run("window.readerApp?.refresh()")
         }
@@ -178,7 +191,12 @@ extension ReaderModel: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { ready = false }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         ready = true; deliver()
-        Task { let ok = await link.reachable; run("window.readerApp?.reach(\(ok))") }
+        let hasAddr = fixed || Address.current != nil
+        Task {
+            let ok = await link.reachable
+            run("window.readerApp?.reach(\(ok), \(hasAddr))")
+            if !ok && hasAddr && watch == nil { reach(false) }
+        }
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { load() }
 

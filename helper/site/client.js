@@ -30,8 +30,11 @@ const db = {
   collection: p => ({ get: async () => ({ docs: (await call(at(p) + '&list=1')).map(d => snap(d.id, d.data)) }) })
 };
 window.claude = { use: async n => ({ sample, db, user: { id: async () => 'me' } })[n] || null };
+const ds = document.documentElement.dataset;
 window.helper = {
   call,
+  away: ds.macReach === '0',
+  configured: ds.macConfigured !== '0',
   reader: '', names: { codex: 'Codex', agy: 'Antigravity', claude: 'Claude (vector drawing)' },
   engines: fresh => call('/api/engines' + (fresh ? '?fresh=1' : '')),
   paint: (engine, prompt, o = {}) => job('/api/paint', { engine, prompt, shape: o.shape, places: o.places === true, refs: o.ref ? [{ img: o.ref, name: 'the last version of this picture' }] : [] }, o.signal),

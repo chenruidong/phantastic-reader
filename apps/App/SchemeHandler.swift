@@ -43,7 +43,9 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
         var r = await link.answer(method: q.httpMethod ?? "GET", url: url, body: q.httpBody ?? q.httpBodyStream.map(Self.read), type: q.value(forHTTPHeaderField: "Content-Type"))
         if path == "/" || path == "/index.html" {
             guard r.status == 200 else { homeFailed(); return r }
+            let ok = await link.reachable, configured = await link.hasAddress
             let html = String(decoding: r.data, as: UTF8.self)
+                .replacingOccurrences(of: "<html", with: "<html data-mac-reach=\"\(ok ? "1" : "0")\" data-mac-configured=\"\(configured ? "1" : "0")\"")
                 .replacingOccurrences(of: "</head>", with: "<link rel=\"stylesheet\" href=\"app-extra.css\"></head>")
                 .replacingOccurrences(of: "</body>", with: "<script src=\"app-extra.js\"></script><script src=\"app-voice.js\"></script></body>")
             r.data = Data(html.utf8)

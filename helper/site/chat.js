@@ -348,11 +348,13 @@ const Chat = ({ $, make, H, books, store, say, reading, last, goTo, openBook, se
   }
 
   function updateComposerState() {
-    const busy = !!running;
+    const busy = !!running, off = !!H?.away;
     sendBtn.textContent = busy ? 'Stop' : 'Ask';
     sendBtn.classList.toggle('main', !busy);
     sendBtn.classList.toggle('warn', busy);
-    input.disabled = busy;
+    sendBtn.disabled = !busy && off;
+    input.disabled = busy || off;
+    input.placeholder = off ? 'Your Mac is offline — reading assistant is off' : 'Ask about anything you\'ve read so far…';
   }
 
   // ---- persistence per book
@@ -380,6 +382,10 @@ const Chat = ({ $, make, H, books, store, say, reading, last, goTo, openBook, se
     if (!q || running) return;
     if (!H) {
       say('The reading assistant requires the Phantastic helper on your Mac.', 'OK', null, 6000);
+      return;
+    }
+    if (H.away) {
+      say('Your Mac is offline — reading assistant is off.', 'OK', null, 6000);
       return;
     }
     const bk = currentSessionBook();
@@ -460,6 +466,10 @@ const Chat = ({ $, make, H, books, store, say, reading, last, goTo, openBook, se
   async function open(prefill = '') {
     const B = reading();
     if (!B) return;
+    if (H?.away && !messages.length) {
+      say('Your Mac is offline — reading assistant is off.', 'OK', null, 6000);
+      return;
+    }
     if (!jumpReturn || jumpReturn.bookId !== activeBookId) {
       if (activeBookId !== B.book.id) {
         activeBookId = B.book.id;
@@ -532,6 +542,15 @@ const Chat = ({ $, make, H, books, store, say, reading, last, goTo, openBook, se
     if (isOpen) { renderScope(); if (!messages.length) renderMessages(); }
   }
 
+  function onReachChanged(online) {
+    if (!online) {
+      running?.ctl.abort();
+      running = null;
+      if (isOpen && !messages.length) { close({ keepReturn: true }); return; }
+    }
+    if (isOpen) updateComposerState();
+  }
+
   // ---- events
   form.onsubmit = e => {
     e.preventDefault();
@@ -571,6 +590,7 @@ const Chat = ({ $, make, H, books, store, say, reading, last, goTo, openBook, se
     onLeave,
     onPositionChanged,
     onSeriesChanged,
+    onReachChanged,
     goBack
   };
 };

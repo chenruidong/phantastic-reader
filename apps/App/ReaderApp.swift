@@ -31,6 +31,7 @@ struct ReaderApp: App {
             WebView(web: model.web).ignoresSafeArea()
             if case .reading = model.screen {} else { Screens(model: model) }
         }
+        .sheet(isPresented: $model.askingAddress) { AddressForm(model: model).padding() }
         .onOpenURL { model.open($0) }
         #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in model.left() }

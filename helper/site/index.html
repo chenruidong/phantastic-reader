@@ -20,7 +20,8 @@
       <ul id="tools"></ul>
       <p class="small">Paste each line into the Terminal app and follow what it says. Parts of your books are sent to the tool you choose, so that it can find and draw the scenes.</p>
       <div class="row"><button id="setupAgain" type="button">Check again</button></div></div>
-    <h2 id="shelfTitle" hidden>Your books</h2><div id="desk" class="row" hidden><span id="deskLine"></span><span class="row desk-acts"><button id="toSeries" type="button" aria-haspopup="dialog" hidden>Series</button><button id="toDesk" aria-haspopup="dialog">Drawings</button></span></div><p id="away" class="small" hidden>The Mac can't be reached right now. You can go on reading the books kept on this device.</p><ul id="shelf"></ul>
+    <div id="away" class="notice" hidden><span id="awayText">Your Mac is offline. Reading works normally; drawing and reading assistant are off until it is back.</span></div>
+    <h2 id="shelfTitle" hidden>Your books</h2><div id="desk" class="row" hidden><span id="deskLine"></span><span class="row desk-acts"><button id="toSeries" type="button" aria-haspopup="dialog" hidden>Series</button><button id="toDesk" aria-haspopup="dialog">Drawings</button></span></div><ul id="shelf"></ul>
     <p id="keeps" class="small">Books you open are saved privately with this page, so they and your place in them are there on your iPhone, iPad and Mac. Finding and drawing scenes sends that part of the book to Claude and uses your Claude plan.</p></section>
   <input type="file" id="file" multiple accept=".epub,.pdf,.txt,.md,.html,.htm,.xhtml,application/epub+zip,application/pdf,text/plain,text/html" hidden>
 </main>
@@ -64,14 +65,18 @@
 <dialog id="sheet" aria-label="Options"><form method="dialog">
   <h2 id="shTitle"></h2><p id="shWhy" class="small"></p>
   <div class="row"><button id="shChat" type="button" hidden>Reading assistant</button><button id="shSeries" type="button" hidden>Book series</button><button id="shPics" type="button">Pictures</button><button id="shDesk" type="button" hidden>Drawings</button></div>
-  <label for="pic">Kind of picture</label><select id="pic"><option value="mix">Calm painting with a few numbers, for long descriptions</option><option value="clear">Clear drawing, for long descriptions</option><option value="paint">Painted scene</option></select>
-  <label for="style">Picture style</label><select id="style"></select>
-  <div id="byBox" hidden><label for="by">Painted by</label><select id="by"></select></div>
-  <label for="when">When to draw</label><select id="when"><option value="auto">As I read</option><option value="tap">Only when I tap</option></select>
+  <div id="drawOpts">
+    <label for="pic">Kind of picture</label><select id="pic"><option value="mix">Calm painting with a few numbers, for long descriptions</option><option value="clear">Clear drawing, for long descriptions</option><option value="paint">Painted scene</option></select>
+    <label for="style">Picture style</label><select id="style"></select>
+    <div id="byBox" hidden><label for="by">Painted by</label><select id="by"></select></div>
+    <label for="when">When to draw</label><select id="when"><option value="auto">As I read</option><option value="tap">Only when I tap</option></select>
+  </div>
   <label for="size">Text size</label><input type="range" id="size" min="15" max="30" step="1">
   <p class="small" id="shProg"></p><button id="retry" type="button" hidden>Try now</button>
   <div class="row" id="castBox" hidden><button id="shPeople" type="button">People</button><button id="shPlaces" type="button">Map of places</button></div>
-  <p class="small">To draw any other part, select the words, a sentence or several paragraphs, and choose Draw selected. Tapping a paragraph offers to draw all of it.</p><button id="shChoose" type="button">Choose paragraphs by tapping</button>
+  <div id="drawChoose">
+    <p class="small">To draw any other part, select the words, a sentence or several paragraphs, and choose Draw selected. Tapping a paragraph offers to draw all of it.</p><button id="shChoose" type="button">Choose paragraphs by tapping</button>
+  </div>
   <div class="row"><button class="main">Done</button><button id="remove" type="button" class="warn">Remove book</button></div></form></dialog>
 
 <dialog id="wish" aria-label="Improve this picture"><form method="dialog"><h2>Improve this picture</h2>

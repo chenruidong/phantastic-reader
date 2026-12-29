@@ -27,21 +27,27 @@ def configs(n, settings, xc=False):
         k = {'baseConfigurationReference': I('xc')} if xc else {}
         obj(f'{n}{c}', 'XCBuildConfiguration', **k, buildSettings=S({**settings, **(dbg if c == 'Debug' and xc else {}), **({'PRODUCT_BUNDLE_IDENTIFIER': settings['PRODUCT_BUNDLE_IDENTIFIER'] + '.Dev'} if c == 'Debug' and not xc else {})}), name=c)
     obj(n + 'list', 'XCConfigurationList', buildConfigurations=L(I(n + 'Debug'), I(n + 'Release')), defaultConfigurationIsVisible='0', defaultConfigurationName='Release')
+SITE_FILES = ('index.html', 'style.css', 'client.js', 'art.js', 'books.js', 'plan.js', 'clear.js', 'ai.js', 'story.js', 'companion.js', 'panels.js', 'series.js', 'chat.js', 'app.js', 'hearth.svg')
 obj('xc', 'PBXFileReference', lastKnownFileType='text.xcconfig', path='Config.xcconfig', sourceTree='"<group>"')
 obj('appdir', 'PBXFileSystemSynchronizedRootGroup', path='App', sourceTree='"<group>"')
 obj('testdir', 'PBXFileSystemSynchronizedRootGroup', path='Tests/Unit', sourceTree='"<group>"')
 obj('support', 'PBXFileReference', lastKnownFileType='folder', path='Support', sourceTree='"<group>"')
+for f in SITE_FILES:
+    obj('site_' + f, 'PBXFileReference', name=q(f), path=q('../helper/site/' + f), sourceTree='SOURCE_ROOT')
+    obj('sitebf_' + f, 'PBXBuildFile', fileRef=I('site_' + f))
+obj('sitegrp', 'PBXGroup', children=L(*(I('site_' + f) for f in SITE_FILES)), name='Site', sourceTree='"<group>"')
 obj('appp', 'PBXFileReference', explicitFileType='wrapper.application', path=q('Phantastic.app'), sourceTree='BUILT_PRODUCTS_DIR')
 obj('testp', 'PBXFileReference', explicitFileType='wrapper.cfbundle', path='ReaderTests.xctest', sourceTree='BUILT_PRODUCTS_DIR')
 obj('products', 'PBXGroup', children=L(I('appp'), I('testp')), name='Products', sourceTree='"<group>"')
-obj('main', 'PBXGroup', children=L(I('xc'), I('appdir'), I('testdir'), I('support'), I('products')), sourceTree='"<group>"')
+obj('main', 'PBXGroup', children=L(I('xc'), I('appdir'), I('testdir'), I('support'), I('sitegrp'), I('products')), sourceTree='"<group>"')
 for t in ('app', 'test'):
     for p in ('Sources', 'Frameworks', 'Resources'): obj(t + p, f'PBX{p}BuildPhase', buildActionMask='2147483647', files='()', runOnlyForDeploymentPostprocessing='0')
+obj('appSite', 'PBXCopyFilesBuildPhase', buildActionMask='2147483647', dstPath='Site', dstSubfolderSpec='7', files=L(*(I('sitebf_' + f) for f in SITE_FILES)), name=q('Copy Site'), runOnlyForDeploymentPostprocessing='0')
 configs('proj', base, True); configs('app', app); configs('test', test)
 obj('proxy', 'PBXContainerItemProxy', containerPortal=I('project'), proxyType='1', remoteGlobalIDString=I('appt'), remoteInfo=q('Phantastic'))
 obj('dep', 'PBXTargetDependency', target=I('appt'), targetProxy=I('proxy'))
-for t, name, d, kind, dep in (('app', 'Phantastic', 'appdir', 'application', '()'), ('test', 'ReaderTests', 'testdir', 'bundle.unit-test', L(I('dep')))):
-    obj(t + 't', 'PBXNativeTarget', buildConfigurationList=I(t + 'list'), buildPhases=L(*(I(t + p) for p in ('Sources', 'Frameworks', 'Resources'))), buildRules='()', dependencies=dep,
+for t, name, d, kind, dep, phases in (('app', 'Phantastic', 'appdir', 'application', '()', ('Sources', 'Frameworks', 'Resources', 'Site')), ('test', 'ReaderTests', 'testdir', 'bundle.unit-test', L(I('dep')), ('Sources', 'Frameworks', 'Resources'))):
+    obj(t + 't', 'PBXNativeTarget', buildConfigurationList=I(t + 'list'), buildPhases=L(*(I(t + p) for p in phases)), buildRules='()', dependencies=dep,
         fileSystemSynchronizedGroups=L(I(d)), name=q(name), productName=q(name), productReference=I(t + 'p'), productType=q('com.apple.product-type.' + kind))
 obj('project', 'PBXProject', buildConfigurationList=I('projlist'), developmentRegion='en', knownRegions='(en, Base)', mainGroup=I('main'), preferredProjectObjectVersion='77', productRefGroup=I('products'), projectDirPath='""', projectRoot='""', targets=L(I('appt'), I('testt')))
 root = os.path.join(os.path.dirname(__file__), '..', 'Phantastic.xcodeproj'); os.makedirs(root + '/xcshareddata/xcschemes', exist_ok=True)
